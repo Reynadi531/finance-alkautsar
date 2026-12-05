@@ -32,7 +32,14 @@ export type AuditSnapshots = {
     publicReportEnabled: boolean;
     loginBackgroundFileName: string | null;
   };
-  report: { format: "xlsx" | "pdf"; from: string; to: string; scope: string };
+  report: {
+    format: "xlsx" | "pdf";
+    from: string;
+    to: string;
+    scope: string;
+    /** Search + detailed filter in words; absent when the export was unfiltered. */
+    filter?: string;
+  };
 };
 
 type AuditEntry = {

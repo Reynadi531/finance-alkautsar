@@ -1,6 +1,12 @@
 import z from "zod";
 
 import { endOfMonth, formatRange, startOfMonth, type DateRange } from "@/lib/date-range";
+import {
+  detailFiltersSchema,
+  emptyDetailFilters,
+  hasDetailFilters,
+  type DetailFilters,
+} from "@/lib/ledger-filters";
 
 /** Client-safe pieces of the S06 cash report shared by the screen, server, and export route. */
 
@@ -18,16 +24,27 @@ export type ReportFormat = (typeof reportFormats)[number];
 
 export const invalidRangeMessage = "Tanggal akhir tidak boleh sebelum tanggal mulai.";
 
-/** Inclusive date range + kind filter. */
+/** The detailed filter without its date range: the report period already is one. */
+export const reportFiltersSchema = detailFiltersSchema.omit({ from: true, to: true });
+export type ReportFilters = Omit<DetailFilters, "from" | "to">;
+
+/** Inclusive date range, kind filter, free-text search and detailed filter. */
 export const reportQuerySchema = z
   .object({
     from: z.iso.date({ error: "Tanggal mulai tidak valid." }),
     to: z.iso.date({ error: "Tanggal akhir tidak valid." }),
     kind: z.enum(reportKinds, { error: "Cakupan data tidak valid." }).default("all"),
+    q: z.string().trim().max(100).default(""),
+    filters: reportFiltersSchema.default(emptyDetailFilters),
   })
   .refine((query) => query.from <= query.to, { message: invalidRangeMessage, path: ["to"] });
 
-export type ReportQuery = DateRange & { kind: ReportKind };
+export type ReportQuery = DateRange & { kind: ReportKind; q: string; filters: ReportFilters };
+
+/** True when search or the detailed filter hides rows (beyond the kind filter). */
+export function isReportFiltered(query: Pick<ReportQuery, "q" | "filters">) {
+  return query.q.trim() !== "" || hasDetailFilters(query.filters);
+}
 
 const monthShort = [
   "Jan",
@@ -63,7 +80,8 @@ export function reportFileName(mosqueName: string, query: ReportQuery, format: R
       ? query.from
       : `${query.from}-sd-${query.to}`;
   const scope = query.kind === "all" ? "" : `-${reportKindLabels[query.kind]}`;
-  return `Laporan-Kas-${mosque}-${period}${scope}.${format}`;
+  const filtered = isReportFiltered(query) ? "-Terfilter" : "";
+  return `Laporan-Kas-${mosque}-${period}${scope}${filtered}.${format}`;
 }
 
 /** "Masjid Al-Kautsar · 1–31 Oktober 2026". */

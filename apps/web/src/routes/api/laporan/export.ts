@@ -8,6 +8,7 @@ import {
   reportQuerySchema,
 } from "@/components/report/report-query";
 import { formatRange } from "@/lib/date-range";
+import { detailFiltersFromParams } from "@/lib/ledger-filters";
 import { recordAudit } from "@/server/audit";
 import { financeStaff } from "@/server/authz";
 import { buildCashReport } from "@/server/report";
@@ -30,6 +31,7 @@ function textResponse(message: string, status: number) {
 
 /**
  * GET /api/laporan/export?format=xlsx|pdf&from=YYYY-MM-DD&to=YYYY-MM-DD&kind=all|income|expense&running=1|0
+ *   [&q=…&cat=id1,id2&method=Tunai,none&min=…&max=…&proof=with|without]
  * Builds the S06 cash report file from the same ledger computation as the screen and records
  * an audit entry. Admin and treasurer only.
  */
@@ -46,13 +48,17 @@ export const Route = createFileRoute("/api/laporan/export")({
           return textResponse("Anda tidak memiliki akses untuk mengekspor laporan kas.", 403);
         }
 
-        const params = Object.fromEntries(new URL(request.url).searchParams);
+        const searchParams = new URL(request.url).searchParams;
+        const params = Object.fromEntries(searchParams);
         const parsed = exportSchema.safeParse(params);
         if (!parsed.success) {
           const message = parsed.error.issues[0]?.message ?? "Parameter ekspor tidak valid.";
           return textResponse(message, 400);
         }
-        const { format, running, ...query } = parsed.data;
+        const { format, running, ...base } = parsed.data;
+        // `from`/`to` in the URL are the report period, never part of the detailed filter.
+        const { from: _from, to: _to, ...filters } = detailFiltersFromParams(searchParams);
+        const query = { ...base, filters };
 
         const report = await buildCashReport(query);
         const file = await renderCashReport(report, format, {
@@ -69,7 +75,13 @@ export const Route = createFileRoute("/api/laporan/export")({
           entityId: crypto.randomUUID(),
           entityLabel: `Laporan kas · ${formatRange(query)}`,
           summary: "Mengekspor laporan kas",
-          after: { format, from: query.from, to: query.to, scope: reportKindLabels[query.kind] },
+          after: {
+            format,
+            from: query.from,
+            to: query.to,
+            scope: reportKindLabels[query.kind],
+            ...(report.filterSummary ? { filter: report.filterSummary } : {}),
+          },
           note: `${fileName} · ${report.rows.length} transaksi${running === "1" ? "" : " · tanpa saldo berjalan"}`,
         });
 

@@ -31,6 +31,10 @@ const emptyMessages: Record<ReportKind, string> = {
   expense: "Tidak ada pengeluaran pada periode ini.",
 };
 
+const filteredSubtitle =
+  "Transaksi yang cocok dengan filter · saldo tetap menghitung seluruh transaksi kas";
+const filteredEmptyMessage = "Tidak ada transaksi yang cocok dengan filter pada periode ini.";
+
 const cell = "px-3 py-[18px] text-xs leading-[19px] text-ink";
 const dash = <span aria-label="tidak ada">—</span>;
 
@@ -126,6 +130,7 @@ function EntryCard({
  */
 export function LedgerTable({
   kind,
+  filtered = false,
   from,
   to,
   rows,
@@ -140,6 +145,8 @@ export function LedgerTable({
   onPageChange,
 }: {
   kind: ReportKind;
+  /** Search or detailed filter hides rows; balances still follow the whole ledger. */
+  filtered?: boolean;
   from: string;
   to: string;
   rows: readonly LedgerTableRow[];
@@ -163,7 +170,7 @@ export function LedgerTable({
       <PanelHeader
         titleId="ledger-title"
         title="Rincian arus kas"
-        description={subtitles[kind]}
+        description={filtered ? filteredSubtitle : subtitles[kind]}
         action={<p className="shrink-0 pt-1.5 text-[11px] text-ink-muted">{total} transaksi</p>}
       />
 
@@ -221,7 +228,7 @@ export function LedgerTable({
             {total === 0 ? (
               <tr>
                 <td colSpan={6} className="px-3 py-14 text-center text-[13px] text-ink-muted">
-                  {emptyMessages[kind]}
+                  {filtered ? filteredEmptyMessage : emptyMessages[kind]}
                 </td>
               </tr>
             ) : null}
@@ -288,7 +295,7 @@ export function LedgerTable({
         ))}
         {total === 0 ? (
           <li className="px-2 py-4 text-center text-xs leading-[22px] text-ink-muted">
-            {emptyMessages[kind]}
+            {filtered ? filteredEmptyMessage : emptyMessages[kind]}
           </li>
         ) : null}
         {isLastPage ? (

@@ -1,6 +1,13 @@
 import z from "zod";
 
+import {
+  detailFilterSearchShape,
+  detailFiltersSchema,
+  emptyDetailFilters,
+} from "@/lib/ledger-filters";
 import { pageParam } from "@/lib/pagination";
+
+import { MAX_AMOUNT, paymentMethods, type PaymentMethod } from "./constants";
 
 /**
  * Shared rules and copy for the income (S02) and expense (S03) screens. Imported by both
@@ -11,10 +18,7 @@ export type TransactionKind = "income" | "expense";
 
 export const TRANSACTION_PAGE_SIZE = 5;
 
-export const MAX_AMOUNT = 999_999_999_999;
-
-export const paymentMethods = ["Tunai", "Transfer", "QRIS"] as const;
-export type PaymentMethod = (typeof paymentMethods)[number];
+export { MAX_AMOUNT, paymentMethods, type PaymentMethod } from "./constants";
 
 /** Per-kind wording, routes and colours. Everything that differs between S02 and S03. */
 export const kindCopy = {
@@ -102,11 +106,15 @@ const looseString = z
   .optional()
   .catch(undefined);
 
-/** Search params shared by both list routes (`?month=2026-10&q=infaq&page=2&add=1`). */
+/**
+ * Search params shared by both list routes (`?month=2026-10&q=infaq&page=2&add=1`), plus the
+ * detailed filter (`cat`, `method`, `min`, `max`, `proof`, `from`, `to`; see `lib/ledger-filters`).
+ */
 export const transactionSearchSchema = z.object({
   month: monthParamSchema.optional().catch(undefined),
   q: looseString,
   page: pageParam,
+  ...detailFilterSearchShape,
   /** Opens the add dialog on load (dashboard quick actions link here). */
   add: z
     .union([z.literal(1), z.literal("1"), z.literal(true)])
@@ -117,11 +125,15 @@ export type TransactionSearch = z.infer<typeof transactionSearchSchema>;
 
 /**
  * The month the list shows. Without `month`, a deep link that only carries `q` (e.g. a
- * reference from the change log) searches every month; otherwise the current month.
+ * reference from the change log) or a date range searches every month; otherwise the current
+ * month.
  */
-export function resolveMonth(search: TransactionSearch, currentMonth: string): MonthParam {
+export function resolveMonth(
+  search: Pick<TransactionSearch, "month" | "q" | "from" | "to">,
+  currentMonth: string,
+): MonthParam {
   if (search.month) return search.month;
-  return search.q ? "all" : currentMonth;
+  return search.q || search.from || search.to ? "all" : currentMonth;
 }
 
 // --- Amount -------------------------------------------------------------------------
@@ -197,6 +209,7 @@ export const transactionPageInputSchema = z.object({
   month: monthParamSchema,
   q: z.string().max(100).default(""),
   page: z.number().int().min(1).default(1),
+  filters: detailFiltersSchema.default(emptyDetailFilters),
 });
 
 /** Fields of the add/edit FormData after extraction; the server parses with this. */

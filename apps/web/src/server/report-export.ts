@@ -21,6 +21,7 @@ function describe(report: CashReport, options: ExportOptions) {
     title: "Laporan Kas",
     period: `${formatRange(query)} (${query.from} s.d. ${query.to})`,
     scope: reportKindLabels[query.kind],
+    filter: report.filterSummary,
     exported: `${formatTimestamp(options.exportedAt)} WIB oleh ${options.exportedBy}`,
     summary: [
       ...(options.running
@@ -62,6 +63,11 @@ function describe(report: CashReport, options: ExportOptions) {
       ...(query.kind !== "all" && options.running
         ? [
             `Cakupan hanya ${reportKindLabels[query.kind].toLowerCase()}; saldo berjalan tetap menghitung seluruh transaksi kas.`,
+          ]
+        : []),
+      ...(report.filterSummary
+        ? [
+            `Rincian hanya memuat transaksi yang cocok dengan filter; ringkasan${options.running ? " dan saldo berjalan" : ""} tetap menghitung seluruh transaksi kas pada periode.`,
           ]
         : []),
     ],
@@ -106,6 +112,7 @@ async function renderXlsx(report: CashReport, options: ExportOptions) {
   sheet.addRow([report.mosqueName]).font = { bold: true, size: 12 };
   sheet.addRow([`Periode: ${info.period}`]);
   sheet.addRow([`Cakupan data: ${info.scope}`]);
+  if (info.filter) sheet.addRow([`Filter: ${info.filter}`]);
   sheet.addRow([`Diekspor: ${info.exported}`]).font = { color: { argb: "FF69766F" } };
   sheet.addRow([]);
 
@@ -305,6 +312,7 @@ async function renderPdf(report: CashReport, options: ExportOptions) {
     { text: report.mosqueName, style: "title" },
     { text: `Periode: ${info.period}`, margin: [0, 6, 0, 0] },
     { text: `Cakupan data: ${info.scope}`, margin: [0, 2, 0, 0] },
+    ...(info.filter ? [{ text: `Filter: ${info.filter}`, margin: [0, 2, 0, 0] } as Content] : []),
     { text: `Diekspor: ${info.exported}`, color: muted, fontSize: 8, margin: [0, 2, 0, 14] },
     {
       table: {

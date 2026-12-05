@@ -2,10 +2,14 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { toCsv } from "@/components/transactions/csv";
 import { kindCopy, monthParamSchema } from "@/components/transactions/model";
+import { detailFiltersFromParams } from "@/lib/ledger-filters";
 import { selectTransactions, transactionFilters, withRef } from "@/server/transactions";
 import { auth } from "@/services";
 
-/** GET /api/transaksi/ekspor?kind=income&month=2026-10&q=infaq — CSV of the list's current filters. */
+/**
+ * GET /api/transaksi/ekspor?kind=income&month=2026-10&q=infaq&cat=…&method=…&min=…&max=…&proof=…
+ * &from=…&to=… — CSV of the list's current search and detailed filter.
+ */
 export const Route = createFileRoute("/api/transaksi/ekspor")({
   server: {
     handlers: {
@@ -22,10 +26,11 @@ export const Route = createFileRoute("/api/transaksi/ekspor")({
           return new Response("Parameter tidak valid", { status: 400 });
         }
         const q = (params.get("q") ?? "").slice(0, 100);
+        const filters = detailFiltersFromParams(params);
 
-        const rows = (await selectTransactions(transactionFilters(kind, month.data, q))).map(
-          withRef,
-        );
+        const rows = (
+          await selectTransactions(transactionFilters(kind, month.data, q, filters))
+        ).map(withRef);
         const isExpense = kind === "expense";
         const header = [
           "Referensi",
@@ -49,7 +54,13 @@ export const Route = createFileRoute("/api/transaksi/ekspor")({
           row.description,
           row.proofFileName,
         ]);
-        const fileName = `${kindCopy[kind].noun}-${month.data === "all" ? "semua" : month.data}.csv`;
+        const period =
+          filters.from || filters.to
+            ? `${filters.from ?? "awal"}-sd-${filters.to ?? "akhir"}`
+            : month.data === "all"
+              ? "semua"
+              : month.data;
+        const fileName = `${kindCopy[kind].noun}-${period}.csv`;
         return new Response(toCsv([header, ...body]), {
           headers: {
             "Content-Type": "text/csv; charset=utf-8",

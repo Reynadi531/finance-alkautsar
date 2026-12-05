@@ -1,8 +1,15 @@
 import { category, ledgerTransaction } from "@keuangan-alkautsar/db/schema/finance";
-import { and, asc, eq, gte, isNull, lt, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 
-import type { ReportQuery } from "@/components/report/report-query";
+import { isReportFiltered, type ReportQuery } from "@/components/report/report-query";
+import { summarizeDetailFilters } from "@/lib/ledger-filters";
 import { transactionRef } from "@/lib/references";
+import {
+  categoryNameLookup,
+  detailFilterConditions,
+  matchColumn,
+  searchCondition,
+} from "@/server/ledger-filters";
 import { getMosqueName } from "@/server/mosque";
 import { db } from "@/services";
 
@@ -31,11 +38,13 @@ export type CashReport = {
   expenseCount: number;
   /** `openingBalance + income − expense`. */
   closingBalance: number;
-  /** Rows matching the kind filter, in ledger order (date, created time, number). */
+  /** Rows matching the kind filter, search and detailed filter, in ledger order. */
   rows: LedgerRow[];
-  /** Totals of `rows` only; equal to `income`/`expense` when the filter is "all". */
+  /** Totals of `rows` only; equal to `income`/`expense` when nothing is filtered. */
   shownIncome: number;
   shownExpense: number;
+  /** Search + detailed filter in words ("Pencarian: “infaq” · Metode: Tunai"), or "". */
+  filterSummary: string;
 };
 
 const live = isNull(ledgerTransaction.deletedAt);
@@ -44,11 +53,12 @@ const live = isNull(ledgerTransaction.deletedAt);
  * The single ledger computation behind S06: the on-screen report and both export formats call
  * this, so rows, order, running balances and totals are identical everywhere.
  *
- * Running balances always follow the full cash ledger. The kind filter only hides rows, so a
- * filtered report still shows true cash balances and the true closing balance.
+ * Running balances always follow the full cash ledger. The kind filter, search and detailed
+ * filter only hide rows, so a filtered report still shows true cash balances and the true
+ * closing balance.
  */
 export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
-  const [mosqueName, [opening], periodRows] = await Promise.all([
+  const [mosqueName, [opening], periodRows, filterSummary] = await Promise.all([
     getMosqueName(),
     db
       .select({
@@ -65,6 +75,7 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
         amount: ledgerTransaction.amount,
         description: ledgerTransaction.description,
         categoryName: category.name,
+        matches: matchColumn(query.q, query.filters),
       })
       .from(ledgerTransaction)
       .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
@@ -81,6 +92,7 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
         asc(ledgerTransaction.createdAt),
         asc(ledgerTransaction.number),
       ),
+    describeReportFilters(query),
   ]);
 
   const openingBalance = Number(opening.balance);
@@ -105,6 +117,7 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
       expenseCount += 1;
     }
     if (query.kind !== "all" && row.kind !== query.kind) continue;
+    if (!row.matches) continue;
     if (row.kind === "income") shownIncome += amount;
     else shownExpense += amount;
     rows.push({
@@ -131,7 +144,24 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
     rows,
     shownIncome,
     shownExpense,
+    filterSummary,
   };
+}
+
+async function describeReportFilters(query: ReportQuery) {
+  if (!isReportFiltered(query)) return "";
+  const names =
+    query.filters.categories.length > 0
+      ? await db
+          .select({ id: category.id, name: category.name })
+          .from(category)
+          .where(inArray(category.id, query.filters.categories))
+      : [];
+  const parts = [
+    query.q.trim() ? `Pencarian: “${query.q.trim()}”` : "",
+    summarizeDetailFilters(query.filters, categoryNameLookup(names)),
+  ];
+  return parts.filter(Boolean).join(" · ");
 }
 
 /** Number of rows a report for `query` contains (export dialog footer). */
@@ -139,15 +169,32 @@ export async function countReportRows(query: ReportQuery) {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(ledgerTransaction)
+    .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
     .where(
       and(
         live,
         gte(ledgerTransaction.effectiveDate, query.from),
         lte(ledgerTransaction.effectiveDate, query.to),
         query.kind === "all" ? undefined : eq(ledgerTransaction.kind, query.kind),
+        searchCondition(query.q),
+        ...detailFilterConditions(query.filters),
       ),
     );
   return row.count;
+}
+
+/** Every transaction type, archived ones included, for the report's detailed filter. */
+export async function filterCategories() {
+  return db
+    .select({
+      id: category.id,
+      name: category.name,
+      code: category.code,
+      kind: category.kind,
+      archived: sql<boolean>`${category.archivedAt} is not null`,
+    })
+    .from(category)
+    .orderBy(asc(category.kind), asc(category.name));
 }
 
 /** Ledger bounds for the month picker and the "Data diperbarui" stamp. */

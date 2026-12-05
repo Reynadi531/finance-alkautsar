@@ -5,6 +5,7 @@ import { useState } from "react";
 import z from "zod";
 
 import { ActionButton } from "@/components/action-button";
+import { ActiveFilterChips, DetailFilterButton } from "@/components/detail-filter";
 import { InfoNote } from "@/components/info-note";
 import { PageContainer, PageError } from "@/components/page-layout";
 import { PageHeader } from "@/components/page-header";
@@ -19,22 +20,49 @@ import {
 } from "@/components/report/report-filters";
 import {
   invalidRangeMessage,
+  isReportFiltered,
   reportKinds,
+  type ReportFilters,
   type ReportKind,
 } from "@/components/report/report-query";
 import { ReportSummary } from "@/components/report/report-summary";
+import { SearchInput } from "@/components/search-input";
 import { getCashReport } from "@/functions/report";
 import { currentMonthRange, isoDateSchema, type DateRange } from "@/lib/date-range";
+import {
+  detailFilterSearchShape,
+  detailFiltersFromSearch,
+  detailFiltersToSearch,
+} from "@/lib/ledger-filters";
+import { formatRupiah } from "@/lib/money";
 import { pageParam } from "@/lib/pagination";
+
+const { from: _from, to: _to, ...filterShape } = detailFilterSearchShape;
 
 const searchSchema = z.object({
   from: isoDateSchema.optional().catch(undefined),
   to: isoDateSchema.optional().catch(undefined),
   kind: z.enum(reportKinds).optional().catch(undefined),
+  q: z.string().trim().max(100).optional().catch(undefined),
+  ...filterShape,
   page: pageParam,
 });
 
 type ReportSearch = z.infer<typeof searchSchema>;
+
+/** Detailed filter from the URL; `from`/`to` there are the report period, not a filter. */
+function resolveFilters(search: ReportSearch): ReportFilters {
+  const {
+    from: _f,
+    to: _t,
+    ...filters
+  } = detailFiltersFromSearch({
+    ...search,
+    from: undefined,
+    to: undefined,
+  });
+  return filters;
+}
 
 /** A range from the URL, or the current month; a reversed range is rejected (flagged). */
 function resolveRange(search: ReportSearch): DateRange & { rejected: boolean } {
@@ -49,7 +77,13 @@ export const Route = createFileRoute("/_auth/dashboard/laporan")({
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => {
     const { rejected: _rejected, ...range } = resolveRange(search);
-    return { ...range, kind: search.kind ?? ("all" as ReportKind), page: search.page ?? 1 };
+    return {
+      ...range,
+      kind: search.kind ?? ("all" as ReportKind),
+      q: search.q ?? "",
+      filters: resolveFilters(search),
+      page: search.page ?? 1,
+    };
   },
   loader: ({ deps }) => getCashReport({ data: deps }),
   head: () => ({ meta: [{ title: "Laporan kas · ruangmasjid" }] }),
@@ -75,6 +109,12 @@ function CashReportPage() {
 
   const setRange = ({ from, to }: DateRange) =>
     navigate({ search: (prev) => ({ ...prev, from, to, page: undefined }) });
+
+  const setFilters = (filters: ReportFilters) => {
+    const { from: _f, to: _t, ...params } = detailFiltersToSearch(filters);
+    navigate({ search: (prev) => ({ ...prev, ...params, page: undefined }) });
+  };
+  const filtered = isReportFiltered(query);
 
   return (
     <PageContainer>
@@ -117,6 +157,31 @@ function CashReportPage() {
           </div>
           <UpdatedStamp updatedAt={report.meta.updatedAt} />
         </div>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <SearchInput
+            value={query.q}
+            onSearch={(value) =>
+              navigate({
+                search: (prev) => ({ ...prev, q: value.trim() || undefined, page: undefined }),
+              })
+            }
+            placeholder="Cari keterangan, tipe, penerima, atau referensi…"
+            aria-label="Cari transaksi di laporan"
+            className="w-full sm:flex-1"
+          />
+          <DetailFilterButton
+            value={query.filters}
+            categories={report.categories}
+            onApply={setFilters}
+          />
+        </div>
+        <ActiveFilterChips
+          value={query.filters}
+          categories={report.categories}
+          total={report.total}
+          summary={`Masuk ${formatRupiah(report.shownIncome)} · Keluar ${formatRupiah(report.shownExpense)}`}
+          onChange={setFilters}
+        />
         {rejected ? (
           <p
             role="alert"
@@ -140,6 +205,7 @@ function CashReportPage() {
 
       <LedgerTable
         kind={query.kind}
+        filtered={filtered}
         from={query.from}
         to={query.to}
         rows={report.rows}
@@ -167,6 +233,7 @@ function CashReportPage() {
         mosqueName={report.mosqueName}
         initialQuery={query}
         initialCount={report.total}
+        filterSummary={report.filterSummary}
         onExported={(file) => {
           setExported(file);
           setExportOpen(false);

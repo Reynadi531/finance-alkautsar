@@ -1,12 +1,21 @@
 import { Skeleton } from "@keuangan-alkautsar/ui/components/skeleton";
 import { useRouter } from "@tanstack/react-router";
-import { CalendarDays, Download, Plus, ReceiptText, SearchX, Upload } from "lucide-react";
+import {
+  CalendarDays,
+  Download,
+  ListFilter,
+  Plus,
+  ReceiptText,
+  SearchX,
+  Upload,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { ActionButton, actionButtonVariants } from "@/components/action-button";
 import { AppSelect } from "@/components/app-select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ActiveFilterChips, DetailFilterButton } from "@/components/detail-filter";
 import { PageContainer, PageError } from "@/components/page-layout";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
@@ -18,6 +27,14 @@ import {
   type TransactionPageData,
 } from "@/functions/transactions";
 import { todayIso } from "@/lib/date-range";
+import {
+  appendDetailFilters,
+  dateRangeLabel,
+  detailFiltersFromSearch,
+  detailFiltersToSearch,
+  hasDetailFilters,
+  type DetailFilters,
+} from "@/lib/ledger-filters";
 import { formatRupiah } from "@/lib/money";
 
 import { ImportDialog } from "./import-dialog";
@@ -37,7 +54,8 @@ import { TransactionTable, type TransactionListRow } from "./transaction-table";
 
 /** Loader deps for both list routes; `add` is excluded so opening the dialog never refetches. */
 export function transactionLoaderDeps({ search }: { search: TransactionSearch }) {
-  return { month: search.month, q: search.q, page: search.page };
+  const { add: _add, ...deps } = search;
+  return deps;
 }
 
 /** Route loader shared by S02 and S03. */
@@ -51,6 +69,7 @@ export function loadTransactions(
       month: resolveMonth(deps, monthOf(todayIso())),
       q: deps.q ?? "",
       page: deps.page ?? 1,
+      filters: detailFiltersFromSearch(deps),
     },
   });
 }
@@ -102,7 +121,26 @@ export function TransactionsScreen({
   }
 
   const thisMonth = monthOf(todayIso());
-  const periodText = data.month === "all" ? "semua bulan" : formatMonth(data.month);
+  const filters = data.filters;
+  const filtered = hasDetailFilters(filters);
+  const filterCategories = data.filterCategories;
+  const rangeText = dateRangeLabel(filters.from, filters.to);
+  const periodText =
+    rangeText && data.month === "all"
+      ? rangeText.toLowerCase()
+      : data.month === "all"
+        ? "semua bulan"
+        : formatMonth(data.month);
+
+  function applyFilters(next: DetailFilters) {
+    const hasRange = Boolean(next.from || next.to);
+    onSearchChange({
+      ...detailFiltersToSearch(next),
+      page: undefined,
+      // A date range spans months, so it replaces the month picker instead of narrowing it.
+      month: hasRange && !(filters.from || filters.to) ? "all" : data.month,
+    });
+  }
   const scopeLabel =
     data.month === "all"
       ? "secara keseluruhan"
@@ -118,7 +156,10 @@ export function TransactionsScreen({
       .map((month) => ({ value: month, label: formatMonth(month) })),
   ];
 
-  const exportParams = new URLSearchParams({ kind, month: data.month });
+  const exportParams = appendDetailFilters(
+    new URLSearchParams({ kind, month: data.month }),
+    filters,
+  );
   if (data.q) exportParams.set("q", data.q);
 
   async function confirmDelete() {
@@ -141,7 +182,22 @@ export function TransactionsScreen({
     }
   }
 
-  const emptyMessage = data.q ? (
+  const emptyMessage = filtered ? (
+    <div className="flex flex-col items-center gap-4">
+      <ListFilter className="size-8 text-ink-subtle" aria-hidden />
+      <p>
+        Tidak ada {copy.noun} yang cocok dengan filter{data.q ? ` dan pencarian “${data.q}”` : ""}{" "}
+        pada {periodText}.
+      </p>
+      <ActionButton
+        tone="outline"
+        size="sm"
+        onClick={() => applyFilters({ categories: [], methods: [] })}
+      >
+        Hapus filter
+      </ActionButton>
+    </div>
+  ) : data.q ? (
     <div className="flex flex-col items-center gap-4">
       <SearchX className="size-8 text-ink-subtle" aria-hidden />
       <p>
@@ -225,8 +281,12 @@ export function TransactionsScreen({
             {copy.listTitle}
           </h2>
           <p className="text-xs text-ink-muted">
-            {data.q ? `Hasil pencarian “${data.q}”` : "Menampilkan transaksi terbaru"} ·{" "}
-            {periodText}
+            {data.q
+              ? `Hasil pencarian “${data.q}”`
+              : filtered
+                ? "Hasil filter"
+                : "Menampilkan transaksi terbaru"}{" "}
+            · {periodText}
           </p>
         </div>
 
@@ -250,12 +310,23 @@ export function TransactionsScreen({
               aria-label="Bulan"
               value={data.month}
               onValueChange={(month) =>
-                onSearchChange({ month: month as TransactionSearch["month"], page: undefined })
+                onSearchChange({
+                  month: month as TransactionSearch["month"],
+                  from: undefined,
+                  to: undefined,
+                  page: undefined,
+                })
               }
               options={monthOptions}
               className="w-full pl-11 sm:w-auto sm:min-w-[160px]"
             />
           </div>
+          <DetailFilterButton
+            value={filters}
+            categories={filterCategories}
+            showDateRange
+            onApply={applyFilters}
+          />
           <a
             href={`/api/transaksi/ekspor?${exportParams}`}
             download
@@ -265,6 +336,14 @@ export function TransactionsScreen({
             Ekspor
           </a>
         </div>
+
+        <ActiveFilterChips
+          value={filters}
+          categories={filterCategories}
+          total={data.total}
+          summary={`Total ${formatRupiah(data.matchingAmount)}`}
+          onChange={applyFilters}
+        />
 
         <TransactionTable
           rows={data.rows}

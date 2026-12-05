@@ -8,6 +8,7 @@ import { errorId, fieldControlClassName, FormField } from "@/components/form-fie
 import { InfoNote } from "@/components/info-note";
 import {
   invalidRangeMessage,
+  isReportFiltered,
   reportKindLabels,
   reportKinds,
   reportTitle,
@@ -16,6 +17,7 @@ import {
   type ReportQuery,
 } from "@/components/report/report-query";
 import { getReportRowCount } from "@/functions/report";
+import { appendDetailFilters, emptyDetailFilters } from "@/lib/ledger-filters";
 
 export type ExportedReport = {
   blob: Blob;
@@ -62,6 +64,7 @@ export function ExportDialog({
   mosqueName,
   initialQuery,
   initialCount,
+  filterSummary,
   onExported,
 }: {
   open: boolean;
@@ -70,6 +73,8 @@ export function ExportDialog({
   initialQuery: ReportQuery;
   /** Row count of `initialQuery`, already known from the screen. */
   initialCount: number;
+  /** The screen's search + detailed filter in words; empty when nothing is filtered. */
+  filterSummary: string;
   onExported: (report: ExportedReport) => void;
 }) {
   const id = useId();
@@ -78,6 +83,8 @@ export function ExportDialog({
   const [to, setTo] = useState(initialQuery.to);
   const [kind, setKind] = useState<ReportKind>(initialQuery.kind);
   const [running, setRunning] = useState(true);
+  const screenFiltered = isReportFiltered(initialQuery);
+  const [useFilters, setUseFilters] = useState(true);
   const [dateError, setDateError] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -93,6 +100,7 @@ export function ExportDialog({
     setTo(initialQuery.to);
     setKind(initialQuery.kind);
     setRunning(true);
+    setUseFilters(true);
     setDateError(null);
     setSubmitError(null);
     setPending(false);
@@ -100,8 +108,14 @@ export function ExportDialog({
   }, [open, initialQuery.from, initialQuery.to, initialQuery.kind, initialCount]);
 
   const validRange = Boolean(from && to && from <= to);
+  const applied = useFilters && screenFiltered;
+  const q = applied ? initialQuery.q : "";
+  const filters = applied ? initialQuery.filters : emptyDetailFilters;
   const sameAsScreen =
-    from === initialQuery.from && to === initialQuery.to && kind === initialQuery.kind;
+    from === initialQuery.from &&
+    to === initialQuery.to &&
+    kind === initialQuery.kind &&
+    (useFilters || !screenFiltered);
 
   // Keep the footer count in step with the chosen period and scope.
   useEffect(() => {
@@ -113,7 +127,7 @@ export function ExportDialog({
     let cancelled = false;
     setCount(null);
     const timer = setTimeout(() => {
-      getReportRowCount({ data: { from, to, kind } })
+      getReportRowCount({ data: { from, to, kind, q, filters } })
         .then((value) => {
           if (!cancelled) setCount(value);
         })
@@ -125,7 +139,7 @@ export function ExportDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, from, to, kind, validRange, sameAsScreen, initialCount]);
+  }, [open, from, to, kind, q, filters, validRange, sameAsScreen, initialCount]);
 
   async function submit() {
     setSubmitError(null);
@@ -142,7 +156,11 @@ export function ExportDialog({
     setDateError(null);
     setPending(true);
     try {
-      const params = new URLSearchParams({ format, from, to, kind, running: running ? "1" : "0" });
+      const params = appendDetailFilters(
+        new URLSearchParams({ format, from, to, kind, running: running ? "1" : "0" }),
+        filters,
+      );
+      if (q) params.set("q", q);
       const response = await fetch(`/api/laporan/export?${params}`, { credentials: "same-origin" });
       if (!response.ok) {
         const message = (await response.text()).trim();
@@ -155,7 +173,7 @@ export function ExportDialog({
       );
       const rows = Number(response.headers.get("X-Report-Rows") ?? count ?? 0);
       saveBlob(blob, fileName);
-      onExported({ blob, fileName, format, rows, query: { from, to, kind } });
+      onExported({ blob, fileName, format, rows, query: { from, to, kind, q, filters } });
     } catch (error) {
       setSubmitError(
         error instanceof TypeError
@@ -334,6 +352,21 @@ export function ExportDialog({
             })}
           </div>
         </fieldset>
+
+        {screenFiltered ? (
+          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-ink-body">
+            <input
+              type="checkbox"
+              checked={useFilters}
+              onChange={(event) => setUseFilters(event.target.checked)}
+              className="mt-px size-[17px] shrink-0 cursor-pointer rounded-[3px] accent-primary-action"
+            />
+            <span className="flex flex-col gap-1">
+              Terapkan filter dari layar
+              <span className="text-[11px] text-ink-muted">{filterSummary}</span>
+            </span>
+          </label>
+        ) : null}
 
         <label className="flex cursor-pointer items-center gap-2.5 text-xs text-ink-body">
           <input

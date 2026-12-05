@@ -4,7 +4,7 @@ import z from "zod";
 import { reportQuerySchema } from "@/components/report/report-query";
 import { authMiddleware } from "@/middleware/auth";
 import { financeStaff, requireRole } from "@/server/authz";
-import { buildCashReport, countReportRows, ledgerMeta } from "@/server/report";
+import { buildCashReport, countReportRows, filterCategories, ledgerMeta } from "@/server/report";
 
 /** Ledger rows per page on the S06 screen (opening/carried balance rows come on top). */
 export const LEDGER_PAGE_SIZE = 8;
@@ -18,7 +18,11 @@ export const getCashReport = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     requireRole(context.session, financeStaff);
     const { page: requestedPage, ...query } = data;
-    const [report, meta] = await Promise.all([buildCashReport(query), ledgerMeta()]);
+    const [report, meta, categories] = await Promise.all([
+      buildCashReport(query),
+      ledgerMeta(),
+      filterCategories(),
+    ]);
 
     const total = report.rows.length;
     const pageCount = Math.max(1, Math.ceil(total / LEDGER_PAGE_SIZE));
@@ -44,6 +48,8 @@ export const getCashReport = createServerFn({ method: "GET" })
       pageSize: LEDGER_PAGE_SIZE,
       rows,
       carriedBalance,
+      filterSummary: report.filterSummary,
+      categories,
       meta,
     };
   });

@@ -153,6 +153,7 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
     from: { label: "Dari tanggal", format: (value) => formatLongDate(String(value)) },
     to: { label: "Sampai tanggal", format: (value) => formatLongDate(String(value)) },
     scope: { label: "Cakupan", format: text },
+    filter: { label: "Filter", format: text },
   },
 };
 

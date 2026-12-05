@@ -1,5 +1,5 @@
 import { category, ledgerTransaction, storedFile } from "@keuangan-alkautsar/db/schema/finance";
-import { and, asc, desc, eq, gte, ilike, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lte, sql, type SQL } from "drizzle-orm";
 import type z from "zod";
 
 import { parseCsv } from "@/components/transactions/csv";
@@ -19,6 +19,7 @@ import {
   type TransactionKind,
 } from "@/components/transactions/model";
 import { todayIso } from "@/lib/date-range";
+import { emptyDetailFilters, type DetailFilters } from "@/lib/ledger-filters";
 import { pageOffset } from "@/lib/pagination";
 import { transactionRef } from "@/lib/references";
 import { recordAudit, type AuditSnapshots } from "@/server/audit";
@@ -30,6 +31,7 @@ import {
   removeObjects,
   saveUpload,
 } from "@/server/files";
+import { detailFilterConditions, searchCondition } from "@/server/ledger-filters";
 import { db } from "@/services";
 
 /**
@@ -41,16 +43,17 @@ type StaffUser = ReturnType<typeof requireRole>;
 
 const live = isNull(ledgerTransaction.deletedAt);
 
-// Same shape as `transactionRef` so references are searchable ("MSK-2026-0042").
-const refSql = sql<string>`concat(case when ${ledgerTransaction.kind} = 'income' then 'MSK' else 'KLR' end, '-', to_char(${ledgerTransaction.effectiveDate}, 'YYYY'), '-', case when ${ledgerTransaction.number} < 1000 then lpad(${ledgerTransaction.number}::text, 4, '0') else ${ledgerTransaction.number}::text end)`;
-
-function escapeLike(value: string) {
-  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
-}
-
-/** Filters for the list and the CSV export: kind, month (unless "all") and free-text search. */
-export function transactionFilters(kind: TransactionKind, month: MonthParam, q: string) {
-  const conditions: SQL[] = [live, eq(ledgerTransaction.kind, kind)];
+/**
+ * Filters for the list and the CSV export: kind, month (unless "all"), free-text search and the
+ * detailed filter (type, method, amount, proof, date range).
+ */
+export function transactionFilters(
+  kind: TransactionKind,
+  month: MonthParam,
+  q: string,
+  filters: DetailFilters = emptyDetailFilters,
+) {
+  const conditions: (SQL | undefined)[] = [live, eq(ledgerTransaction.kind, kind)];
   if (month !== "all") {
     const range = monthRange(month);
     conditions.push(
@@ -58,20 +61,7 @@ export function transactionFilters(kind: TransactionKind, month: MonthParam, q: 
       lte(ledgerTransaction.effectiveDate, range.to),
     );
   }
-  const term = q.trim();
-  if (term) {
-    const pattern = `%${escapeLike(term)}%`;
-    conditions.push(
-      or(
-        ilike(ledgerTransaction.description, pattern),
-        ilike(category.name, pattern),
-        ilike(category.code, pattern),
-        ilike(ledgerTransaction.paymentMethod, pattern),
-        ilike(ledgerTransaction.recipient, pattern),
-        sql`${refSql} ilike ${pattern}`,
-      )!,
-    );
-  }
+  conditions.push(searchCondition(q), ...detailFilterConditions(filters));
   return and(...conditions)!;
 }
 
@@ -133,47 +123,55 @@ export type TransactionPageData = Awaited<ReturnType<typeof loadTransactionPage>
 /** Everything S02/S03 render: summaries for the month, top category, one page of rows. */
 export async function loadTransactionPage(
   user: StaffUser,
-  { kind, month, q, page }: z.infer<typeof transactionPageInputSchema>,
+  { kind, month, q, page, filters }: z.infer<typeof transactionPageInputSchema>,
 ) {
-  const where = transactionFilters(kind, month, q);
+  const where = transactionFilters(kind, month, q, filters);
   const previousMonth = month === "all" ? null : shiftMonth(month, -1);
 
-  const [current, previous, top, rows, [{ total: matching }], monthRows, categories] =
-    await Promise.all([
-      monthTotals(kind, month),
-      previousMonth ? monthTotals(kind, previousMonth) : null,
-      db
-        .select({
-          name: category.name,
-          amount: sql<string>`sum(${ledgerTransaction.amount})`,
-        })
-        .from(ledgerTransaction)
-        .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-        .where(transactionFilters(kind, month, ""))
-        .groupBy(category.id, category.name)
-        .orderBy(desc(sql`2`), asc(category.name))
-        .limit(1),
-      selectTransactions(where, {
-        limit: TRANSACTION_PAGE_SIZE,
-        offset: pageOffset(page, TRANSACTION_PAGE_SIZE),
-      }),
-      db
-        .select({ total: sql<number>`count(*)::int` })
-        .from(ledgerTransaction)
-        .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-        .where(where),
-      db
-        .selectDistinct({
-          month: sql<string>`to_char(${ledgerTransaction.effectiveDate}, 'YYYY-MM')`,
-        })
-        .from(ledgerTransaction)
-        .where(and(live, eq(ledgerTransaction.kind, kind))),
-      db
-        .select({ id: category.id, name: category.name, code: category.code })
-        .from(category)
-        .where(and(eq(category.kind, kind), isNull(category.archivedAt)))
-        .orderBy(asc(category.name)),
-    ]);
+  const [current, previous, top, rows, [matching], monthRows, categoryRows] = await Promise.all([
+    monthTotals(kind, month),
+    previousMonth ? monthTotals(kind, previousMonth) : null,
+    db
+      .select({
+        name: category.name,
+        amount: sql<string>`sum(${ledgerTransaction.amount})`,
+      })
+      .from(ledgerTransaction)
+      .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
+      .where(transactionFilters(kind, month, ""))
+      .groupBy(category.id, category.name)
+      .orderBy(desc(sql`2`), asc(category.name))
+      .limit(1),
+    selectTransactions(where, {
+      limit: TRANSACTION_PAGE_SIZE,
+      offset: pageOffset(page, TRANSACTION_PAGE_SIZE),
+    }),
+    db
+      .select({
+        count: sql<number>`count(*)::int`,
+        amount: sql<string>`coalesce(sum(${ledgerTransaction.amount}), 0)`,
+      })
+      .from(ledgerTransaction)
+      .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
+      .where(where),
+    db
+      .selectDistinct({
+        month: sql<string>`to_char(${ledgerTransaction.effectiveDate}, 'YYYY-MM')`,
+      })
+      .from(ledgerTransaction)
+      .where(and(live, eq(ledgerTransaction.kind, kind))),
+    // Archived types too: the filter must reach older transactions recorded under them.
+    db
+      .select({
+        id: category.id,
+        name: category.name,
+        code: category.code,
+        archived: sql<boolean>`${category.archivedAt} is not null`,
+      })
+      .from(category)
+      .where(eq(category.kind, kind))
+      .orderBy(asc(category.name)),
+  ]);
 
   const thisMonth = monthOf(todayIso());
   const months = [...new Set([thisMonth, ...monthRows.map((row) => row.month)])].sort().reverse();
@@ -194,10 +192,18 @@ export async function loadTransactionPage(
     page,
     summary: { current, previous },
     topCategory,
+    filters,
     rows: rows.map(withRef),
-    total: matching,
+    total: matching.count,
+    /** Sum of every row matching search + filters (all pages). */
+    matchingAmount: Number(matching.amount),
     months,
-    categories,
+    /** Active types, for the add/edit form. */
+    categories: categoryRows
+      .filter((row) => !row.archived)
+      .map(({ id, name, code }) => ({ id, name, code })),
+    /** Every type of this kind, archived ones included, for the filter. */
+    filterCategories: categoryRows.map((row) => ({ ...row, kind })),
   };
 }
 
