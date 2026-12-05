@@ -32,11 +32,7 @@ import {
 import type { TransactionListRow } from "./transaction-table";
 
 const proofAccept = ["image/jpeg", "image/png", "application/pdf"] as const;
-const NO_METHOD = "none";
-const methodOptions = [
-  { value: NO_METHOD, label: "Tidak dicatat" },
-  ...paymentMethods.map((method) => ({ value: method, label: method })),
-];
+const methodOptions = paymentMethods.map((method) => ({ value: method, label: method }));
 
 type Category = TransactionPageData["categories"][number];
 
@@ -251,7 +247,7 @@ export function TransactionFormDialog({
                   <AppSelect
                     id={id}
                     value={field.state.value || null}
-                    onValueChange={(next) => field.handleChange(next === NO_METHOD ? "" : next)}
+                    onValueChange={field.handleChange}
                     options={methodOptions}
                     placeholder="Pilih metode"
                     {...invalidProps(id, error)}
