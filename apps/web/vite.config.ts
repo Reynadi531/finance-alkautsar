@@ -20,7 +20,14 @@ export default defineConfig({
     varlockVitePlugin({ ssrInjectMode: onVercel ? "resolved-env" : "auto-load" }),
     tailwindcss(),
     tanstackStart(),
-    nitro({ preset: onVercel ? "vercel" : "node-server" }),
+    nitro({
+      preset: onVercel ? "vercel" : "node-server",
+      // The PDF export breaks when these are bundled into ESM: pdfmake's virtual FS reads
+      // `__dirname`, and pdfkit loads its standard-font metrics through the package.json
+      // subpath import `#standard-fonts/*`. Keep both external; ship pdfkit whole so the
+      // font files are present.
+      traceDeps: ["pdfmake", "pdfkit*"],
+    }),
     viteReact(),
   ],
 });
