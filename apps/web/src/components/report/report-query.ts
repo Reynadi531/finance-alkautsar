@@ -1,5 +1,6 @@
 import z from "zod";
 
+import { bookFileLabels, DEFAULT_BOOK, ledgerBookSchema, type LedgerBook } from "@/lib/books";
 import { endOfMonth, formatRange, startOfMonth, type DateRange } from "@/lib/date-range";
 import {
   detailFiltersSchema,
@@ -28,9 +29,10 @@ export const invalidRangeMessage = "Tanggal akhir tidak boleh sebelum tanggal mu
 export const reportFiltersSchema = detailFiltersSchema.omit({ from: true, to: true });
 export type ReportFilters = Omit<DetailFilters, "from" | "to">;
 
-/** Inclusive date range, kind filter, free-text search and detailed filter. */
+/** Book, inclusive date range, kind filter, free-text search and detailed filter. */
 export const reportQuerySchema = z
   .object({
+    book: ledgerBookSchema.default(DEFAULT_BOOK),
     from: z.iso.date({ error: "Tanggal mulai tidak valid." }),
     to: z.iso.date({ error: "Tanggal akhir tidak valid." }),
     kind: z.enum(reportKinds, { error: "Cakupan data tidak valid." }).default("all"),
@@ -39,7 +41,12 @@ export const reportQuerySchema = z
   })
   .refine((query) => query.from <= query.to, { message: invalidRangeMessage, path: ["to"] });
 
-export type ReportQuery = DateRange & { kind: ReportKind; q: string; filters: ReportFilters };
+export type ReportQuery = DateRange & {
+  book: LedgerBook;
+  kind: ReportKind;
+  q: string;
+  filters: ReportFilters;
+};
 
 /** True when search or the detailed filter hides rows (beyond the kind filter). */
 export function isReportFiltered(query: Pick<ReportQuery, "q" | "filters">) {
@@ -65,7 +72,7 @@ function isFullMonth({ from, to }: DateRange) {
   return from === startOfMonth(from) && to === endOfMonth(from);
 }
 
-/** "Laporan-Kas-Al-Kautsar-Okt-2026.xlsx", or with ISO dates for a custom range. */
+/** "Laporan-Kas-Besar-Al-Kautsar-Okt-2026.xlsx", or with ISO dates for a custom range. */
 export function reportFileName(mosqueName: string, query: ReportQuery, format: ReportFormat) {
   const mosque =
     mosqueName
@@ -81,7 +88,7 @@ export function reportFileName(mosqueName: string, query: ReportQuery, format: R
       : `${query.from}-sd-${query.to}`;
   const scope = query.kind === "all" ? "" : `-${reportKindLabels[query.kind]}`;
   const filtered = isReportFiltered(query) ? "-Terfilter" : "";
-  return `Laporan-Kas-${mosque}-${period}${scope}${filtered}.${format}`;
+  return `Laporan-${bookFileLabels[query.book]}-${mosque}-${period}${scope}${filtered}.${format}`;
 }
 
 /** "Masjid Al-Kautsar · 1–31 Oktober 2026". */

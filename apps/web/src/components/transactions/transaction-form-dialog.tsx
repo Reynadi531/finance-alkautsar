@@ -19,6 +19,7 @@ import {
   type FieldErrors,
   type TransactionPageData,
 } from "@/functions/transactions";
+import { bookLabels, type LedgerBook } from "@/lib/books";
 import { todayIso } from "@/lib/date-range";
 
 import {
@@ -44,6 +45,7 @@ function focusFirstInvalid(form: HTMLFormElement | null) {
 
 /** Add/edit dialog for one transaction. Mount with a new `key` per record to reset it. */
 export function TransactionFormDialog({
+  book,
   kind,
   open,
   onOpenChange,
@@ -52,6 +54,8 @@ export function TransactionFormDialog({
   mosqueName,
   onSaved,
 }: {
+  /** Book the transaction is recorded in; the active book of the list screen. */
+  book: LedgerBook;
   kind: TransactionKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -93,6 +97,7 @@ export function TransactionFormDialog({
       setFormError(undefined);
       const data = new FormData();
       if (row) data.set("id", row.id);
+      data.set("book", book);
       data.set("kind", kind);
       for (const [key, fieldValue] of Object.entries(value)) data.set(key, fieldValue);
       data.set("removeProof", removeExisting ? "1" : "0");
@@ -128,7 +133,9 @@ export function TransactionFormDialog({
       onOpenChange={onOpenChange}
       title={row ? `Edit ${copy.noun}` : copy.addLabel}
       description={
-        row ? `Perbarui rincian transaksi ${row.ref}.` : copy.dialogDescription(mosqueName)
+        row
+          ? `Perbarui rincian transaksi ${row.ref}.`
+          : copy.dialogDescription(mosqueName, bookLabels[book])
       }
       footer={
         <AppDialogFooter note="* Wajib diisi">

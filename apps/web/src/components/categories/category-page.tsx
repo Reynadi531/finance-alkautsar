@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useState } from "react";
 
+import { bookLabels, type LedgerBook } from "@/lib/books";
 import { ActionButton, actionButtonVariants } from "@/components/action-button";
 import { AppSelect } from "@/components/app-select";
 import { CategoryDialog } from "@/components/categories/category-dialog";
@@ -49,8 +50,8 @@ const statusNoun: Record<CategoryStatus, string> = {
 
 export const DEFAULT_CATEGORY_STATUS: CategoryStatus = "active";
 
-function breadcrumbs(kind: CategoryKind) {
-  return ["Keuangan", "Tipe Transaksi", categoryKinds[kind].tabLabel] as const;
+function breadcrumbs(kind: CategoryKind, book?: LedgerBook) {
+  return [book ? bookLabels[book] : "Keuangan", "Tipe Transaksi", categoryKinds[kind].tabLabel];
 }
 
 /** Shared body of S04/S05: header, kind tabs, summary, filterable list and add/edit dialog. */
@@ -89,7 +90,7 @@ export function CategoryPage({
   return (
     <PageContainer>
       <PageHeader
-        breadcrumbs={breadcrumbs(kind)}
+        breadcrumbs={breadcrumbs(kind, data.book)}
         title={config.title}
         description={config.description}
         action={
@@ -234,6 +235,7 @@ export function CategoryPage({
       <CategoryDialog
         open={dialog.open}
         onOpenChange={(open) => setDialog((current) => ({ ...current, open }))}
+        book={data.book}
         config={config}
         category={dialog.category}
         nextCode={data.nextCode}

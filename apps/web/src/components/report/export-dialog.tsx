@@ -17,6 +17,7 @@ import {
   type ReportQuery,
 } from "@/components/report/report-query";
 import { getReportRowCount } from "@/functions/report";
+import { bookLabels } from "@/lib/books";
 import { appendDetailFilters, emptyDetailFilters } from "@/lib/ledger-filters";
 
 export type ExportedReport = {
@@ -127,7 +128,7 @@ export function ExportDialog({
     let cancelled = false;
     setCount(null);
     const timer = setTimeout(() => {
-      getReportRowCount({ data: { from, to, kind, q, filters } })
+      getReportRowCount({ data: { book: initialQuery.book, from, to, kind, q, filters } })
         .then((value) => {
           if (!cancelled) setCount(value);
         })
@@ -139,7 +140,7 @@ export function ExportDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, from, to, kind, q, filters, validRange, sameAsScreen, initialCount]);
+  }, [open, initialQuery.book, from, to, kind, q, filters, validRange, sameAsScreen, initialCount]);
 
   async function submit() {
     setSubmitError(null);
@@ -157,7 +158,14 @@ export function ExportDialog({
     setPending(true);
     try {
       const params = appendDetailFilters(
-        new URLSearchParams({ format, from, to, kind, running: running ? "1" : "0" }),
+        new URLSearchParams({
+          book: initialQuery.book,
+          format,
+          from,
+          to,
+          kind,
+          running: running ? "1" : "0",
+        }),
         filters,
       );
       if (q) params.set("q", q);
@@ -173,7 +181,13 @@ export function ExportDialog({
       );
       const rows = Number(response.headers.get("X-Report-Rows") ?? count ?? 0);
       saveBlob(blob, fileName);
-      onExported({ blob, fileName, format, rows, query: { from, to, kind, q, filters } });
+      onExported({
+        blob,
+        fileName,
+        format,
+        rows,
+        query: { book: initialQuery.book, from, to, kind, q, filters },
+      });
     } catch (error) {
       setSubmitError(
         error instanceof TypeError
@@ -187,7 +201,9 @@ export function ExportDialog({
     }
   }
 
-  const eyebrow = validRange ? reportTitle(mosqueName, { from, to }) : mosqueName;
+  const eyebrow = `${bookLabels[initialQuery.book]} · ${
+    validRange ? reportTitle(mosqueName, { from, to }) : mosqueName
+  }`;
   const dateInputClassName = cn(
     fieldControlClassName,
     "h-12 rounded-lg px-3.5 text-[13px] [&::-webkit-calendar-picker-indicator]:opacity-0",
@@ -231,7 +247,7 @@ export function ExportDialog({
         }}
       >
         <p className="text-[11px] font-semibold tracking-[0.04em] whitespace-pre-wrap text-ink-label uppercase">
-          {eyebrow.replace(" · ", "  ·  ")}
+          {eyebrow.replaceAll(" · ", "  ·  ")}
         </p>
 
         <fieldset>

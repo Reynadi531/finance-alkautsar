@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, desc, eq, gte, isNull, lte, sql } from "drizzle-orm";
 import z from "zod";
 
+import { ledgerBookSchema, type LedgerBook } from "@/lib/books";
 import { isoDateSchema, previousRange, startOfMonth, type DateRange } from "@/lib/date-range";
 import { authMiddleware } from "@/middleware/auth";
 import { getMosqueName } from "@/server/mosque";
@@ -12,14 +13,18 @@ const TREND_MONTHS = 5;
 const RECENT_LIMIT = 5;
 
 const rangeSchema = z
-  .object({ from: isoDateSchema, to: isoDateSchema })
+  .object({ book: ledgerBookSchema, from: isoDateSchema, to: isoDateSchema })
   .refine((range) => range.from <= range.to, "Tanggal akhir harus setelah tanggal mulai.");
 
 const signedAmount = sql<string>`coalesce(sum(case when ${ledgerTransaction.kind} = 'income' then ${ledgerTransaction.amount} else -${ledgerTransaction.amount} end), 0)`;
 
 const liveTransactions = isNull(ledgerTransaction.deletedAt);
 
-async function periodTotals({ from, to }: DateRange) {
+function inBook(book: LedgerBook) {
+  return and(liveTransactions, eq(ledgerTransaction.book, book));
+}
+
+async function periodTotals(book: LedgerBook, { from, to }: DateRange) {
   const [row] = await db
     .select({
       income: sql<string>`coalesce(sum(${ledgerTransaction.amount}) filter (where ${ledgerTransaction.kind} = 'income'), 0)`,
@@ -29,7 +34,7 @@ async function periodTotals({ from, to }: DateRange) {
     .from(ledgerTransaction)
     .where(
       and(
-        liveTransactions,
+        inBook(book),
         gte(ledgerTransaction.effectiveDate, from),
         lte(ledgerTransaction.effectiveDate, to),
       ),
@@ -42,7 +47,7 @@ export type DashboardOverview = Awaited<ReturnType<typeof getDashboardOverview>>
 export const getDashboardOverview = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(rangeSchema)
-  .handler(async ({ context, data: range }) => {
+  .handler(async ({ context, data: { book, ...range } }) => {
     if (!context.session) {
       throw new Error("Unauthorized");
     }
@@ -55,12 +60,12 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
 
     const [mosqueName, current, previous, closing, monthlyRows, recent] = await Promise.all([
       getMosqueName(),
-      periodTotals(range),
-      periodTotals(comparisonRange),
+      periodTotals(book, range),
+      periodTotals(book, comparisonRange),
       db
         .select({ balance: signedAmount })
         .from(ledgerTransaction)
-        .where(and(liveTransactions, lte(ledgerTransaction.effectiveDate, range.to))),
+        .where(and(inBook(book), lte(ledgerTransaction.effectiveDate, range.to))),
       db
         .select({
           month: sql<string>`to_char(date_trunc('month', ${ledgerTransaction.effectiveDate}), 'YYYY-MM-DD')`,
@@ -70,7 +75,7 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
         .from(ledgerTransaction)
         .where(
           and(
-            liveTransactions,
+            inBook(book),
             gte(ledgerTransaction.effectiveDate, trendFrom),
             lte(ledgerTransaction.effectiveDate, range.to),
           ),
@@ -87,7 +92,7 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
         })
         .from(ledgerTransaction)
         .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-        .where(and(liveTransactions, lte(ledgerTransaction.effectiveDate, range.to)))
+        .where(and(inBook(book), lte(ledgerTransaction.effectiveDate, range.to)))
         .orderBy(desc(ledgerTransaction.effectiveDate), desc(ledgerTransaction.createdAt))
         .limit(RECENT_LIMIT),
     ]);
@@ -105,6 +110,7 @@ export const getDashboardOverview = createServerFn({ method: "GET" })
     return {
       mosqueName,
       role,
+      book,
       range,
       comparisonRange,
       current,

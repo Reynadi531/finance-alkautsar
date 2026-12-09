@@ -20,8 +20,8 @@ export const getCashReport = createServerFn({ method: "GET" })
     const { page: requestedPage, ...query } = data;
     const [report, meta, categories] = await Promise.all([
       buildCashReport(query),
-      ledgerMeta(),
-      filterCategories(),
+      ledgerMeta(query.book),
+      filterCategories(query.book),
     ]);
 
     const total = report.rows.length;

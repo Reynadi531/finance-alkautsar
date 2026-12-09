@@ -1,5 +1,6 @@
 import z from "zod";
 
+import { ledgerBookSchema } from "@/lib/books";
 import {
   detailFilterSearchShape,
   detailFiltersSchema,
@@ -32,7 +33,7 @@ export const kindCopy = {
     typeLabel: "Tipe pemasukan",
     proofLabel: "Bukti transaksi",
     descriptionPlaceholder: "Tulis keterangan transaksi...",
-    dialogDescription: (mosque: string) => `Catat dana masuk ke kas ${mosque}.`,
+    dialogDescription: (mosque: string, book: string) => `Catat dana masuk ke ${book} ${mosque}.`,
     insightTitle: (name: string) => `Sumber dana terbesar: ${name}`,
     insightVerb: "Menyumbang",
     categoryRoute: "/dashboard/tipe-pemasukan",
@@ -49,7 +50,8 @@ export const kindCopy = {
     typeLabel: "Tipe pengeluaran",
     proofLabel: "Bukti pengeluaran",
     descriptionPlaceholder: "Tulis keperluan pengeluaran...",
-    dialogDescription: (mosque: string) => `Catat dana keluar dari kas ${mosque}.`,
+    dialogDescription: (mosque: string, book: string) =>
+      `Catat dana keluar dari ${book} ${mosque}.`,
     insightTitle: (name: string) => `Pengeluaran terbesar: ${name}`,
     insightVerb: "Mencapai",
     categoryRoute: "/dashboard/tipe-pengeluaran",
@@ -205,6 +207,7 @@ export function proofTypeLabel(mimeType: string | null | undefined) {
 export const transactionKindSchema = z.enum(["income", "expense"]);
 
 export const transactionPageInputSchema = z.object({
+  book: ledgerBookSchema,
   kind: transactionKindSchema,
   month: monthParamSchema,
   q: z.string().max(100).default(""),
@@ -215,6 +218,7 @@ export const transactionPageInputSchema = z.object({
 /** Fields of the add/edit FormData after extraction; the server parses with this. */
 export const saveFieldsSchema = z.object({
   id: z.string().optional(),
+  book: ledgerBookSchema,
   kind: transactionKindSchema,
   effectiveDate: z.iso.date("Pilih tanggal transaksi."),
   categoryId: z.string().min(1, "Pilih tipe transaksi."),
@@ -230,6 +234,7 @@ export const saveFieldsSchema = z.object({
 export const MAX_IMPORT_CHARS = 5_000_000;
 
 export const importInputSchema = z.object({
+  book: ledgerBookSchema,
   kind: transactionKindSchema,
   fileName: z.string().max(255),
   text: z.string().max(MAX_IMPORT_CHARS, "Berkas terlalu besar."),

@@ -2,6 +2,7 @@ import { category, ledgerTransaction } from "@keuangan-alkautsar/db/schema/finan
 import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 
 import { isReportFiltered, type ReportQuery } from "@/components/report/report-query";
+import type { LedgerBook } from "@/lib/books";
 import { summarizeDetailFilters } from "@/lib/ledger-filters";
 import { transactionRef } from "@/lib/references";
 import {
@@ -29,7 +30,7 @@ export type LedgerRow = {
 export type CashReport = {
   mosqueName: string;
   query: ReportQuery;
-  /** Cash balance at the end of the day before `from` (all transactions, all kinds). */
+  /** Cash balance of the book at the end of the day before `from` (all kinds). */
   openingBalance: number;
   /** Period totals over every transaction in the range, regardless of the kind filter. */
   income: number;
@@ -50,7 +51,7 @@ export type CashReport = {
 const live = isNull(ledgerTransaction.deletedAt);
 
 /**
- * The single ledger computation behind S06: the on-screen report and both export formats call
+ * The single ledger computation behind S06 (one book at a time): the on-screen report and both export formats call
  * this, so rows, order, running balances and totals are identical everywhere.
  *
  * Running balances always follow the full cash ledger. The kind filter, search and detailed
@@ -65,7 +66,13 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
         balance: sql<string>`coalesce(sum(case when ${ledgerTransaction.kind} = 'income' then ${ledgerTransaction.amount} else -${ledgerTransaction.amount} end), 0)`,
       })
       .from(ledgerTransaction)
-      .where(and(live, lt(ledgerTransaction.effectiveDate, query.from))),
+      .where(
+        and(
+          live,
+          eq(ledgerTransaction.book, query.book),
+          lt(ledgerTransaction.effectiveDate, query.from),
+        ),
+      ),
     db
       .select({
         id: ledgerTransaction.id,
@@ -82,6 +89,7 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
       .where(
         and(
           live,
+          eq(ledgerTransaction.book, query.book),
           gte(ledgerTransaction.effectiveDate, query.from),
           lte(ledgerTransaction.effectiveDate, query.to),
         ),
@@ -173,6 +181,7 @@ export async function countReportRows(query: ReportQuery) {
     .where(
       and(
         live,
+        eq(ledgerTransaction.book, query.book),
         gte(ledgerTransaction.effectiveDate, query.from),
         lte(ledgerTransaction.effectiveDate, query.to),
         query.kind === "all" ? undefined : eq(ledgerTransaction.kind, query.kind),
@@ -183,8 +192,8 @@ export async function countReportRows(query: ReportQuery) {
   return row.count;
 }
 
-/** Every transaction type, archived ones included, for the report's detailed filter. */
-export async function filterCategories() {
+/** Every type of the book, archived ones included, for the report's detailed filter. */
+export async function filterCategories(book: LedgerBook) {
   return db
     .select({
       id: category.id,
@@ -194,11 +203,12 @@ export async function filterCategories() {
       archived: sql<boolean>`${category.archivedAt} is not null`,
     })
     .from(category)
+    .where(eq(category.book, book))
     .orderBy(asc(category.kind), asc(category.name));
 }
 
-/** Ledger bounds for the month picker and the "Data diperbarui" stamp. */
-export async function ledgerMeta() {
+/** Ledger bounds of the book for the month picker and the "Data diperbarui" stamp. */
+export async function ledgerMeta(book: LedgerBook) {
   const [row] = await db
     .select({
       firstDate: sql<
@@ -213,7 +223,8 @@ export async function ledgerMeta() {
         string | null
       >`to_char(greatest(max(${ledgerTransaction.updatedAt}), max(${ledgerTransaction.deletedAt})), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
     })
-    .from(ledgerTransaction);
+    .from(ledgerTransaction)
+    .where(eq(ledgerTransaction.book, book));
   return {
     firstDate: row.firstDate,
     lastDate: row.lastDate,
