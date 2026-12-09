@@ -1,7 +1,6 @@
 import type { Content, TableCell, TDocumentDefinitions } from "pdfmake/interfaces";
 
 import { reportKindLabels, type ReportFormat } from "@/components/report/report-query";
-import { bookLabels } from "@/lib/books";
 import { formatLongDate, formatRange, formatTableDate, formatTimestamp } from "@/lib/date-range";
 import { formatRupiah } from "@/lib/money";
 import type { CashReport } from "@/server/report";
@@ -19,7 +18,7 @@ function describe(report: CashReport, options: ExportOptions) {
   const showIncome = query.kind !== "expense";
   const showExpense = query.kind !== "income";
   return {
-    title: `Laporan Kas · ${bookLabels[query.book]}`,
+    title: "Laporan Kas",
     period: `${formatRange(query)} (${query.from} s.d. ${query.to})`,
     scope: reportKindLabels[query.kind],
     filter: report.filterSummary,

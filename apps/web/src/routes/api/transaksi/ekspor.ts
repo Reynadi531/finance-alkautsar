@@ -2,13 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 
 import { toCsv } from "@/components/transactions/csv";
 import { kindCopy, monthParamSchema } from "@/components/transactions/model";
-import { bookFileLabels, bookFromParams } from "@/lib/books";
 import { detailFiltersFromParams } from "@/lib/ledger-filters";
 import { selectTransactions, transactionFilters, withRef } from "@/server/transactions";
 import { auth } from "@/services";
 
 /**
- * GET /api/transaksi/ekspor?book=kecil|besar&kind=income&month=2026-10&q=infaq&cat=…&method=…&min=…&max=…&proof=…
+ * GET /api/transaksi/ekspor?kind=income&month=2026-10&q=infaq&cat=…&method=…&min=…&max=…&proof=…
  * &from=…&to=… — CSV of the list's current search and detailed filter.
  */
 export const Route = createFileRoute("/api/transaksi/ekspor")({
@@ -21,17 +20,16 @@ export const Route = createFileRoute("/api/transaksi/ekspor")({
           return new Response("Unauthorized", { status: 401 });
         }
         const params = new URL(request.url).searchParams;
-        const book = bookFromParams(params);
         const kind = params.get("kind");
         const month = monthParamSchema.safeParse(params.get("month") ?? "all");
-        if (!book.success || (kind !== "income" && kind !== "expense") || !month.success) {
+        if ((kind !== "income" && kind !== "expense") || !month.success) {
           return new Response("Parameter tidak valid", { status: 400 });
         }
         const q = (params.get("q") ?? "").slice(0, 100);
         const filters = detailFiltersFromParams(params);
 
         const rows = (
-          await selectTransactions(transactionFilters(book.data, kind, month.data, q, filters))
+          await selectTransactions(transactionFilters(kind, month.data, q, filters))
         ).map(withRef);
         const isExpense = kind === "expense";
         const header = [
@@ -62,7 +60,7 @@ export const Route = createFileRoute("/api/transaksi/ekspor")({
             : month.data === "all"
               ? "semua"
               : month.data;
-        const fileName = `${bookFileLabels[book.data]}-${kindCopy[kind].noun}-${period}.csv`;
+        const fileName = `${kindCopy[kind].noun}-${period}.csv`;
         return new Response(toCsv([header, ...body]), {
           headers: {
             "Content-Type": "text/csv; charset=utf-8",

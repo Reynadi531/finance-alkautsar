@@ -9,7 +9,6 @@ import {
   categoryStatusSchema,
   type CategoryKind,
 } from "@/components/categories/category-kinds";
-import { bookLabels, ledgerBookSchema, type LedgerBook } from "@/lib/books";
 import { currentMonthRange } from "@/lib/date-range";
 import { authMiddleware } from "@/middleware/auth";
 import { recordAudit, type AuditSnapshots } from "@/server/audit";
@@ -36,7 +35,6 @@ const verbs = {
 
 function snapshot(row: CategoryRow): AuditSnapshots["category"] {
   return {
-    book: row.book,
     kind: row.kind,
     name: row.name,
     code: row.code,
@@ -59,7 +57,7 @@ async function audit(
     entity: "category",
     entityId: row.id,
     entityLabel: `${row.name} · ${row.code}`,
-    summary: `${verbs[action]} kategori ${categoryKinds[row.kind].noun} di ${bookLabels[row.book]}`,
+    summary: `${verbs[action]} kategori ${categoryKinds[row.kind].noun}`,
     before: before ? snapshot(before) : null,
     after: after ? snapshot(after) : null,
   });
@@ -101,7 +99,6 @@ function mapConstraintError(error: unknown, name: string, code: string): Categor
 
 async function findActiveNameClash(
   tx: Executor,
-  book: LedgerBook,
   kind: CategoryKind,
   name: string,
   excludeId?: string,
@@ -111,7 +108,6 @@ async function findActiveNameClash(
     .from(category)
     .where(
       and(
-        eq(category.book, book),
         eq(category.kind, kind),
         isNull(category.archivedAt),
         sql`lower(btrim(${category.name})) = lower(btrim(${name}))`,
@@ -122,13 +118,12 @@ async function findActiveNameClash(
   return clash ?? null;
 }
 
-async function findCodeOwner(tx: Executor, book: LedgerBook, code: string, excludeId?: string) {
+async function findCodeOwner(tx: Executor, code: string, excludeId?: string) {
   const [owner] = await tx
     .select({ name: category.name })
     .from(category)
     .where(
       and(
-        eq(category.book, book),
         sql`upper(btrim(${category.code})) = upper(btrim(${code}))`,
         excludeId ? ne(category.id, excludeId) : undefined,
       ),
@@ -150,18 +145,17 @@ function suggestCode(prefix: string, codes: readonly string[]) {
 export type CategoryListItem = Awaited<ReturnType<typeof getCategoryList>>["items"][number];
 export type CategoryList = Awaited<ReturnType<typeof getCategoryList>>;
 
-/** Categories of one book and kind with usage figures, filtered by status and search text. */
+/** Categories of one kind with usage figures, filtered by status and search text. */
 export const getCategoryList = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(
     z.object({
-      book: ledgerBookSchema,
       kind: kindSchema,
       status: categoryStatusSchema,
       q: z.string().max(100).optional(),
     }),
   )
-  .handler(async ({ context, data: { book, kind, status, q } }) => {
+  .handler(async ({ context, data: { kind, status, q } }) => {
     requireRole(context.session, adminOnly);
     const month = currentMonthRange();
     const prefix = categoryKinds[kind].codePrefix;
@@ -170,7 +164,7 @@ export const getCategoryList = createServerFn({ method: "GET" })
       db
         .select()
         .from(category)
-        .where(and(eq(category.book, book), eq(category.kind, kind)))
+        .where(eq(category.kind, kind))
         .orderBy(asc(sql`lower(${category.name})`)),
       db
         .select({
@@ -185,14 +179,12 @@ export const getCategoryList = createServerFn({ method: "GET" })
         })
         .from(ledgerTransaction)
         .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-        .where(and(eq(category.book, book), eq(category.kind, kind)))
+        .where(eq(category.kind, kind))
         .groupBy(ledgerTransaction.categoryId),
       db
         .select({ code: category.code })
         .from(category)
-        .where(
-          and(eq(category.book, book), sql`upper(btrim(${category.code})) like ${`${prefix}-%`}`),
-        ),
+        .where(sql`upper(btrim(${category.code})) like ${`${prefix}-%`}`),
     ]);
 
     const usage = new Map(usageRows.map((row) => [row.categoryId, row]));
@@ -228,7 +220,6 @@ export const getCategoryList = createServerFn({ method: "GET" })
       : inStatus;
 
     return {
-      book,
       kind,
       items,
       statusTotal: inStatus.length,
@@ -251,7 +242,6 @@ export const saveCategory = createServerFn({ method: "POST" })
   .validator(
     z.object({
       id: z.string().optional(),
-      book: ledgerBookSchema,
       kind: kindSchema,
       name: z.string(),
       code: z.string(),
@@ -279,7 +269,7 @@ export const saveCategory = createServerFn({ method: "POST" })
         const before = data.id
           ? ((await tx.select().from(category).where(eq(category.id, data.id)).limit(1))[0] ?? null)
           : null;
-        if (data.id && (!before || before.kind !== data.kind || before.book !== data.book)) {
+        if (data.id && (!before || before.kind !== data.kind)) {
           return {
             ok: false,
             message: "Tipe tidak ditemukan. Muat ulang halaman, lalu coba lagi.",
@@ -288,20 +278,17 @@ export const saveCategory = createServerFn({ method: "POST" })
 
         const fieldErrors: CategoryFieldErrors = {};
         // Archived types may share a name with an active one; the clash is checked on restore.
-        if (
-          !before?.archivedAt &&
-          (await findActiveNameClash(tx, data.book, data.kind, name, data.id))
-        ) {
+        if (!before?.archivedAt && (await findActiveNameClash(tx, data.kind, name, data.id))) {
           Object.assign(fieldErrors, nameTakenError(name));
         }
-        const codeOwner = await findCodeOwner(tx, data.book, code, data.id);
+        const codeOwner = await findCodeOwner(tx, code, data.id);
         if (codeOwner) Object.assign(fieldErrors, codeTakenError(code, codeOwner.name));
         if (fieldErrors.name || fieldErrors.code) return invalid(fieldErrors);
 
         if (!before) {
           const [created] = await tx
             .insert(category)
-            .values({ book: data.book, kind: data.kind, name, code, note })
+            .values({ kind: data.kind, name, code, note })
             .returning();
           await audit(tx, actor.id, "create", created, null, created);
           return { ok: true };
@@ -342,7 +329,7 @@ export const setCategoryArchived = createServerFn({ method: "POST" })
 
         if (
           !data.archived &&
-          (await findActiveNameClash(tx, before.book, before.kind, before.name, before.id))
+          (await findActiveNameClash(tx, before.kind, before.name, before.id))
         ) {
           return {
             ok: false,

@@ -9,15 +9,10 @@ import {
 import { categorySearchSchema } from "@/components/categories/category-kinds";
 import { PageError } from "@/components/page-layout";
 import { getCategoryList } from "@/functions/categories";
-import { resolveBook } from "@/lib/books";
 
 export const Route = createFileRoute("/_auth/dashboard/tipe-pengeluaran")({
   validateSearch: categorySearchSchema,
-  loaderDeps: ({ search }) => ({
-    book: resolveBook(search),
-    status: search.status ?? DEFAULT_CATEGORY_STATUS,
-    q: search.q,
-  }),
+  loaderDeps: ({ search }) => ({ status: search.status ?? DEFAULT_CATEGORY_STATUS, q: search.q }),
   loader: ({ context, deps }) =>
     context.shell.role === "admin" ? getCategoryList({ data: { kind: "expense", ...deps } }) : null,
   head: () => ({ meta: [{ title: "Tipe pengeluaran · ruangmasjid" }] }),

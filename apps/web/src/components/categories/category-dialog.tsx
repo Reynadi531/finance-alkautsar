@@ -4,7 +4,6 @@ import { Archive, ArchiveRestore, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
-import { bookLabels, type LedgerBook } from "@/lib/books";
 import { ActionButton } from "@/components/action-button";
 import { AppDialog } from "@/components/app-dialog";
 import {
@@ -44,7 +43,6 @@ function focusFirstInvalid(form: HTMLFormElement | null) {
 export function CategoryDialog({
   open,
   onOpenChange,
-  book,
   config,
   category,
   nextCode,
@@ -52,7 +50,6 @@ export function CategoryDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  book: LedgerBook;
   config: CategoryKindConfig;
   category: CategoryListItem | null;
   nextCode: string;
@@ -69,13 +66,12 @@ export function CategoryDialog({
           ? category.archived
             ? `Tipe ini diarsipkan dan tidak muncul di formulir catat ${config.noun}.`
             : `Perubahan nama berlaku di formulir dan riwayat transaksi ${config.noun}.`
-          : `Tipe baru akan tersedia di formulir catat ${config.noun} ${bookLabels[book]}.`
+          : `Tipe baru akan tersedia di formulir catat ${config.noun}.`
       }
       className="sm:max-w-[600px]"
     >
       <CategoryForm
         key={formKey}
-        book={book}
         config={config}
         category={category}
         nextCode={nextCode}
@@ -86,13 +82,11 @@ export function CategoryDialog({
 }
 
 function CategoryForm({
-  book,
   config,
   category,
   nextCode,
   onDone,
 }: {
-  book: LedgerBook;
   config: CategoryKindConfig;
   category: CategoryListItem | null;
   nextCode: string;
@@ -135,7 +129,7 @@ function CategoryForm({
       setFormError(null);
       try {
         const result = await saveCategory({
-          data: { id: category?.id, book, kind: config.kind, ...value },
+          data: { id: category?.id, kind: config.kind, ...value },
         });
         await settle(
           result,

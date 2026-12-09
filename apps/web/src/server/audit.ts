@@ -1,6 +1,5 @@
 import { auditLog } from "@keuangan-alkautsar/db/schema/finance";
 
-import type { LedgerBook } from "@/lib/books";
 import type { db } from "@/services";
 
 /**
@@ -9,7 +8,6 @@ import type { db } from "@/services";
  */
 export type AuditSnapshots = {
   transaction: {
-    book: LedgerBook;
     kind: "income" | "expense";
     categoryName: string;
     effectiveDate: string;
@@ -20,7 +18,6 @@ export type AuditSnapshots = {
     proofFileName: string | null;
   };
   category: {
-    book: LedgerBook;
     kind: "income" | "expense";
     name: string;
     code: string;
@@ -36,8 +33,6 @@ export type AuditSnapshots = {
     loginBackgroundFileName: string | null;
   };
   report: {
-    /** Absent on exports from before the book split. */
-    book?: LedgerBook;
     format: "xlsx" | "pdf";
     from: string;
     to: string;

@@ -1,5 +1,4 @@
 import { roleLabels } from "@/components/app-shell/navigation";
-import { bookLabels } from "@/lib/books";
 import { formatLongDate } from "@/lib/date-range";
 import { formatRupiah } from "@/lib/money";
 import { transactionKindLabels } from "@/lib/references";
@@ -108,9 +107,6 @@ const yesNo = (on: string, off: string) => (value: unknown) => (value ? on : off
 const text = (value: unknown) => String(value);
 const kindText = (value: unknown) =>
   value === "income" || value === "expense" ? transactionKindLabels[value] : String(value);
-// Entries from before the book split carry no `book` and simply omit the field.
-const bookText = (value: unknown) =>
-  value === "kecil" || value === "besar" ? bookLabels[value] : String(value);
 
 type FieldSpec = { label: string; format: (value: unknown) => string; amount?: boolean };
 
@@ -119,7 +115,6 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
   transaction: {
     amount: { label: "Nominal", format: (value) => formatRupiah(Number(value)), amount: true },
     effectiveDate: { label: "Tanggal", format: (value) => formatLongDate(String(value)) },
-    book: { label: "Buku kas", format: bookText },
     categoryName: { label: "Kategori", format: text },
     kind: { label: "Jenis", format: kindText },
     description: { label: "Keterangan", format: text },
@@ -130,7 +125,6 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
   category: {
     name: { label: "Nama kategori", format: text },
     code: { label: "Kode", format: text },
-    book: { label: "Buku kas", format: bookText },
     kind: { label: "Jenis", format: kindText },
     note: { label: "Catatan", format: text },
     archived: { label: "Status", format: yesNo("Diarsipkan", "Aktif") },
@@ -152,7 +146,6 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
     loginBackgroundFileName: { label: "Latar halaman masuk", format: text },
   },
   report: {
-    book: { label: "Buku kas", format: bookText },
     format: {
       label: "Format",
       format: (value) => (value === "xlsx" ? "Excel" : value === "pdf" ? "PDF" : String(value)),

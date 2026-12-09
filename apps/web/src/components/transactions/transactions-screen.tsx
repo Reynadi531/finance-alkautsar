@@ -26,7 +26,6 @@ import {
   getTransactionPage,
   type TransactionPageData,
 } from "@/functions/transactions";
-import { bookLabels, resolveBook, type LedgerBook } from "@/lib/books";
 import { todayIso } from "@/lib/date-range";
 import {
   appendDetailFilters,
@@ -54,13 +53,9 @@ import { TransactionInsight, TransactionSummary } from "./transaction-summary";
 import { TransactionTable, type TransactionListRow } from "./transaction-table";
 
 /** Loader deps for both list routes; `add` is excluded so opening the dialog never refetches. */
-export function transactionLoaderDeps({
-  search,
-}: {
-  search: TransactionSearch & { buku?: LedgerBook };
-}) {
-  const { add: _add, buku, ...deps } = search;
-  return { ...deps, book: resolveBook({ buku }) };
+export function transactionLoaderDeps({ search }: { search: TransactionSearch }) {
+  const { add: _add, ...deps } = search;
+  return deps;
 }
 
 /** Route loader shared by S02 and S03. */
@@ -70,7 +65,6 @@ export function loadTransactions(
 ) {
   return getTransactionPage({
     data: {
-      book: deps.book,
       kind,
       month: resolveMonth(deps, monthOf(todayIso())),
       q: deps.q ?? "",
@@ -99,7 +93,7 @@ export function TransactionsScreen({
   mosqueName: string;
   onSearchChange: (patch: SearchPatch, options?: { replace?: boolean }) => void;
 }) {
-  const { book, kind } = data;
+  const { kind } = data;
   const copy = kindCopy[kind];
   const router = useRouter();
 
@@ -163,7 +157,7 @@ export function TransactionsScreen({
   ];
 
   const exportParams = appendDetailFilters(
-    new URLSearchParams({ book, kind, month: data.month }),
+    new URLSearchParams({ kind, month: data.month }),
     filters,
   );
   if (data.q) exportParams.set("q", data.q);
@@ -241,7 +235,6 @@ export function TransactionsScreen({
   return (
     <PageContainer>
       <PageHeader
-        breadcrumbs={[bookLabels[book], "Transaksi", copy.title]}
         title={copy.title}
         description={copy.description}
         action={
@@ -372,7 +365,6 @@ export function TransactionsScreen({
 
       <TransactionFormDialog
         key={editor.key}
-        book={book}
         kind={kind}
         open={editor.open}
         onOpenChange={(open) => (open ? undefined : closeEditor())}
@@ -397,7 +389,6 @@ export function TransactionsScreen({
       />
 
       <ImportDialog
-        book={book}
         kind={kind}
         open={importOpen}
         onOpenChange={setImportOpen}

@@ -7,7 +7,6 @@ import { AppDialog, AppDialogFooter } from "@/components/app-dialog";
 import { FileDropzone } from "@/components/file-dropzone";
 import { InfoNote } from "@/components/info-note";
 import { importTransactions } from "@/functions/transactions";
-import { bookLabels, type LedgerBook } from "@/lib/books";
 
 import { kindCopy, paymentMethods, type TransactionKind } from "./model";
 
@@ -17,13 +16,11 @@ const MAX_ERRORS_SHOWN = 20;
 
 /** Uploads a CSV of transactions of one kind; all rows are saved or none are. */
 export function ImportDialog({
-  book,
   kind,
   open,
   onOpenChange,
   onImported,
 }: {
-  book: LedgerBook;
   kind: TransactionKind;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -51,15 +48,13 @@ export function ImportDialog({
     setPending(true);
     try {
       const result = await importTransactions({
-        data: { book, kind, fileName: file.name, text: await file.text() },
+        data: { kind, fileName: file.name, text: await file.text() },
       });
       if (!result.ok) {
         setErrors(result.errors);
         return;
       }
-      toast.success(
-        `${result.count} transaksi ${copy.noun} berhasil diimpor ke ${bookLabels[book]}.`,
-      );
+      toast.success(`${result.count} transaksi ${copy.noun} berhasil diimpor.`);
       reset();
       onImported();
     } catch (error) {

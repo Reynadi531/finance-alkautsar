@@ -28,7 +28,6 @@ import {
 import { ReportSummary } from "@/components/report/report-summary";
 import { SearchInput } from "@/components/search-input";
 import { getCashReport } from "@/functions/report";
-import { bookLabels, resolveBook } from "@/lib/books";
 import { currentMonthRange, isoDateSchema, type DateRange } from "@/lib/date-range";
 import {
   detailFilterSearchShape,
@@ -79,7 +78,6 @@ export const Route = createFileRoute("/_auth/dashboard/laporan")({
   loaderDeps: ({ search }) => {
     const { rejected: _rejected, ...range } = resolveRange(search);
     return {
-      book: resolveBook(search),
       ...range,
       kind: search.kind ?? ("all" as ReportKind),
       q: search.q ?? "",
@@ -121,7 +119,6 @@ function CashReportPage() {
   return (
     <PageContainer>
       <PageHeader
-        breadcrumbs={[bookLabels[query.book], "Laporan kas"]}
         title="Laporan kas"
         description="Pantau arus dana dan unduh laporan keuangan masjid."
         action={

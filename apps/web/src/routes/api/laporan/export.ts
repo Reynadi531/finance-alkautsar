@@ -7,7 +7,6 @@ import {
   reportKindLabels,
   reportQuerySchema,
 } from "@/components/report/report-query";
-import { bookLabels } from "@/lib/books";
 import { formatRange } from "@/lib/date-range";
 import { detailFiltersFromParams } from "@/lib/ledger-filters";
 import { recordAudit } from "@/server/audit";
@@ -31,7 +30,7 @@ function textResponse(message: string, status: number) {
 }
 
 /**
- * GET /api/laporan/export?book=kecil|besar&format=xlsx|pdf&from=YYYY-MM-DD&to=YYYY-MM-DD&kind=all|income|expense&running=1|0
+ * GET /api/laporan/export?format=xlsx|pdf&from=YYYY-MM-DD&to=YYYY-MM-DD&kind=all|income|expense&running=1|0
  *   [&q=…&cat=id1,id2&method=Tunai,none&min=…&max=…&proof=with|without]
  * Builds the S06 cash report file from the same ledger computation as the screen and records
  * an audit entry. Admin and treasurer only.
@@ -75,9 +74,8 @@ export const Route = createFileRoute("/api/laporan/export")({
           entity: "report",
           entityId: crypto.randomUUID(),
           entityLabel: `Laporan kas · ${formatRange(query)}`,
-          summary: `Mengekspor laporan kas ${bookLabels[query.book]}`,
+          summary: "Mengekspor laporan kas",
           after: {
-            book: query.book,
             format,
             from: query.from,
             to: query.to,

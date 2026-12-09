@@ -11,7 +11,6 @@ import { ActionButton } from "@/components/action-button";
 import { saveBlob, type ExportedReport } from "@/components/report/export-dialog";
 import { InfoNote } from "@/components/info-note";
 import { formatFileSize, reportTitle } from "@/components/report/report-query";
-import { bookLabels } from "@/lib/books";
 
 /** "Laporan siap diunduh": confirms the generated file and offers a re-download. */
 export function ExportSuccessDialog({
@@ -46,8 +45,7 @@ export function ExportSuccessDialog({
                 Laporan siap diunduh
               </DialogTitle>
               <DialogDescription className="text-xs leading-5 text-ink-muted">
-                Laporan kas {bookLabels[report.query.book]} ·{" "}
-                {reportTitle(mosqueName, report.query)}
+                Laporan kas {reportTitle(mosqueName, report.query)}
               </DialogDescription>
             </div>
 

@@ -1,9 +1,6 @@
 import { MosqueIdentity } from "@/components/mosque-identity";
 import type { UserRole } from "@/server/mosque";
 
-import type { LedgerBook } from "@/lib/books";
-
-import { BookSwitcher } from "./book-switcher";
 import { roleLabels, visibleSections } from "./navigation";
 import { SidebarNavItem } from "./sidebar-nav-item";
 import { UserProfileMenu } from "./user-profile-menu";
@@ -12,11 +9,10 @@ export type AppSidebarProps = {
   user: { name: string; email: string };
   mosqueName: string;
   role: UserRole;
-  book: LedgerBook;
   onNavigate?: () => void;
 };
 
-export function AppSidebar({ user, mosqueName, role, book, onNavigate }: AppSidebarProps) {
+export function AppSidebar({ user, mosqueName, role, onNavigate }: AppSidebarProps) {
   const sections = visibleSections(role);
 
   return (
@@ -29,8 +25,6 @@ export function AppSidebar({ user, mosqueName, role, book, onNavigate }: AppSide
           <MosqueIdentity mosqueName={mosqueName} />
         </div>
         <div className="h-px bg-white/[0.13]" />
-
-        <BookSwitcher book={book} onNavigate={onNavigate} />
 
         <nav aria-label="Navigasi utama" className="flex flex-col gap-[22px]">
           {sections.map((section) => (

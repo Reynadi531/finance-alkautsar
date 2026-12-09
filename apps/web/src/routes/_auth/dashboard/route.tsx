@@ -1,17 +1,11 @@
-import { Outlet, createFileRoute, retainSearchParams, useNavigate } from "@tanstack/react-router";
-import z from "zod";
+import { Outlet, createFileRoute, useNavigate } from "@tanstack/react-router";
 
 import { ActionButton } from "@/components/action-button";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { getAppShell } from "@/functions/mosque";
 import { authClient } from "@/lib/auth-client";
-import { bookSearchShape, resolveBook } from "@/lib/books";
 
 export const Route = createFileRoute("/_auth/dashboard")({
-  // `?buku=kecil|besar` picks the active cash book; every dashboard page reads it, and links
-  // keep it so the treasurer stays in the chosen book while moving around.
-  validateSearch: z.object(bookSearchShape),
-  search: { middlewares: [retainSearchParams(["buku"])] },
   beforeLoad: async () => {
     const shell = await getAppShell();
     return { shell };
@@ -21,14 +15,13 @@ export const Route = createFileRoute("/_auth/dashboard")({
 
 function AppLayout() {
   const { shell } = Route.useRouteContext();
-  const book = Route.useSearch({ select: resolveBook });
 
   if (!shell.role) {
     return <NoAccess email={shell.user.email} mosqueName={shell.mosqueName} />;
   }
 
   return (
-    <AppShell user={shell.user} mosqueName={shell.mosqueName} role={shell.role} book={book}>
+    <AppShell user={shell.user} mosqueName={shell.mosqueName} role={shell.role}>
       <Outlet />
     </AppShell>
   );

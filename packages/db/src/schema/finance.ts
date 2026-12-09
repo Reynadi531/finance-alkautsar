@@ -18,11 +18,6 @@ import { user } from "./auth";
 
 export const transactionKind = pgEnum("transaction_kind", ["income", "expense"]);
 
-// The mosque keeps two independent cash books: "kecil" (Pembukuan Kecil, petty cash) and
-// "besar" (Pembukuan Besar). Each has its own transaction types, transactions and balances.
-export const ledgerBooks = ["kecil", "besar"] as const;
-export const ledgerBook = pgEnum("ledger_book", ledgerBooks);
-
 // Metadata for uploaded files (transaction proofs, login background); each is at most 5 MB.
 // The bytes live in S3-compatible object storage under `key`.
 export const storedFile = pgTable("stored_file", {
@@ -63,8 +58,6 @@ export const category = pgTable(
     id: text("id")
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
-    // Rows from before the split belong to Pembukuan Besar.
-    book: ledgerBook("book").notNull().default("besar"),
     kind: transactionKind("kind").notNull(),
     name: text("name").notNull(),
     // Short human reference shown next to the name, e.g. "PM-001" or "PK-004".
@@ -78,12 +71,11 @@ export const category = pgTable(
       .notNull(),
   },
   (table) => [
-    // Active names are unique per book and kind after case/whitespace normalization.
+    // Active names are unique per kind after case/whitespace normalization.
     uniqueIndex("category_active_name_idx")
-      .on(table.book, table.kind, sql`lower(btrim(${table.name}))`)
+      .on(table.kind, sql`lower(btrim(${table.name}))`)
       .where(sql`${table.archivedAt} is null`),
-    // Codes are unique per book, so both books can start their own PM-001.
-    uniqueIndex("category_code_idx").on(table.book, sql`upper(btrim(${table.code}))`),
+    uniqueIndex("category_code_idx").on(sql`upper(btrim(${table.code}))`),
   ],
 );
 
@@ -95,8 +87,6 @@ export const ledgerTransaction = pgTable(
       .$defaultFn(() => crypto.randomUUID()),
     // Sequential reference number; displayed as MSK-<year>-<number> or KLR-<year>-<number>.
     number: integer("number").generatedAlwaysAsIdentity().notNull().unique(),
-    // Always the book of `categoryId`; rows from before the split belong to Pembukuan Besar.
-    book: ledgerBook("book").notNull().default("besar"),
     kind: transactionKind("kind").notNull(),
     categoryId: text("category_id")
       .notNull()
@@ -120,7 +110,7 @@ export const ledgerTransaction = pgTable(
   },
   (table) => [
     check("ledger_transaction_amount_positive", sql`${table.amount} > 0`),
-    index("ledger_transaction_date_idx").on(table.book, table.effectiveDate),
+    index("ledger_transaction_date_idx").on(table.effectiveDate),
   ],
 );
 

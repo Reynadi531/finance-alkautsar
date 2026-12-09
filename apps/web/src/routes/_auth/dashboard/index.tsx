@@ -10,7 +10,6 @@ import { DateRangePicker } from "@/components/date-range-picker";
 import { InfoNote } from "@/components/info-note";
 import { PageContainer, PageError } from "@/components/page-layout";
 import { getDashboardOverview } from "@/functions/dashboard";
-import { bookLabels, resolveBook } from "@/lib/books";
 import { currentMonthRange, isFullMonth, isoDateSchema, type DateRange } from "@/lib/date-range";
 
 const searchSchema = z.object({
@@ -27,7 +26,7 @@ function resolveRange(search: z.infer<typeof searchSchema>): DateRange {
 
 export const Route = createFileRoute("/_auth/dashboard/")({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => ({ book: resolveBook(search), ...resolveRange(search) }),
+  loaderDeps: ({ search }) => resolveRange(search),
   loader: ({ deps }) => getDashboardOverview({ data: deps }),
   head: () => ({ meta: [{ title: "Dashboard · ruangmasjid" }] }),
   component: DashboardPage,
@@ -58,7 +57,7 @@ function DashboardPage() {
           Ringkasan keuangan
         </h1>
         <p className="text-[13px] leading-[23px] text-ink-lead lg:col-span-2 lg:row-start-2 lg:leading-[22px]">
-          {`Assalamu’alaikum, ${firstName(shell.user.name)}. Berikut kondisi ${bookLabels[overview.book]} ${overview.mosqueName} ${isThisMonth ? "bulan ini" : "pada periode ini"}.`}
+          {`Assalamu’alaikum, ${firstName(shell.user.name)}. Berikut kondisi kas ${overview.mosqueName} ${isThisMonth ? "bulan ini" : "pada periode ini"}.`}
         </p>
         <div className="lg:col-start-2 lg:row-start-1">
           <DateRangePicker

@@ -18,7 +18,6 @@ import {
   type MonthParam,
   type TransactionKind,
 } from "@/components/transactions/model";
-import { bookLabels, type LedgerBook } from "@/lib/books";
 import { todayIso } from "@/lib/date-range";
 import { emptyDetailFilters, type DetailFilters } from "@/lib/ledger-filters";
 import { pageOffset } from "@/lib/pagination";
@@ -45,21 +44,16 @@ type StaffUser = ReturnType<typeof requireRole>;
 const live = isNull(ledgerTransaction.deletedAt);
 
 /**
- * Filters for the list and the CSV export: book, kind, month (unless "all"), free-text search and
- * the detailed filter (type, method, amount, proof, date range).
+ * Filters for the list and the CSV export: kind, month (unless "all"), free-text search and the
+ * detailed filter (type, method, amount, proof, date range).
  */
 export function transactionFilters(
-  book: LedgerBook,
   kind: TransactionKind,
   month: MonthParam,
   q: string,
   filters: DetailFilters = emptyDetailFilters,
 ) {
-  const conditions: (SQL | undefined)[] = [
-    live,
-    eq(ledgerTransaction.book, book),
-    eq(ledgerTransaction.kind, kind),
-  ];
+  const conditions: (SQL | undefined)[] = [live, eq(ledgerTransaction.kind, kind)];
   if (month !== "all") {
     const range = monthRange(month);
     conditions.push(
@@ -74,7 +68,6 @@ export function transactionFilters(
 const rowColumns = {
   id: ledgerTransaction.id,
   number: ledgerTransaction.number,
-  book: ledgerTransaction.book,
   kind: ledgerTransaction.kind,
   effectiveDate: ledgerTransaction.effectiveDate,
   amount: ledgerTransaction.amount,
@@ -113,7 +106,7 @@ export function withRef<
   return { ...row, ref: transactionRef(row.kind, row.number, row.effectiveDate) };
 }
 
-async function monthTotals(book: LedgerBook, kind: TransactionKind, month: MonthParam) {
+async function monthTotals(kind: TransactionKind, month: MonthParam) {
   const [row] = await db
     .select({
       total: sql<string>`coalesce(sum(${ledgerTransaction.amount}), 0)`,
@@ -121,7 +114,7 @@ async function monthTotals(book: LedgerBook, kind: TransactionKind, month: Month
     })
     .from(ledgerTransaction)
     .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-    .where(transactionFilters(book, kind, month, ""));
+    .where(transactionFilters(kind, month, ""));
   return { total: Number(row.total), count: row.count };
 }
 
@@ -130,14 +123,14 @@ export type TransactionPageData = Awaited<ReturnType<typeof loadTransactionPage>
 /** Everything S02/S03 render: summaries for the month, top category, one page of rows. */
 export async function loadTransactionPage(
   user: StaffUser,
-  { book, kind, month, q, page, filters }: z.infer<typeof transactionPageInputSchema>,
+  { kind, month, q, page, filters }: z.infer<typeof transactionPageInputSchema>,
 ) {
-  const where = transactionFilters(book, kind, month, q, filters);
+  const where = transactionFilters(kind, month, q, filters);
   const previousMonth = month === "all" ? null : shiftMonth(month, -1);
 
   const [current, previous, top, rows, [matching], monthRows, categoryRows] = await Promise.all([
-    monthTotals(book, kind, month),
-    previousMonth ? monthTotals(book, kind, previousMonth) : null,
+    monthTotals(kind, month),
+    previousMonth ? monthTotals(kind, previousMonth) : null,
     db
       .select({
         name: category.name,
@@ -145,7 +138,7 @@ export async function loadTransactionPage(
       })
       .from(ledgerTransaction)
       .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-      .where(transactionFilters(book, kind, month, ""))
+      .where(transactionFilters(kind, month, ""))
       .groupBy(category.id, category.name)
       .orderBy(desc(sql`2`), asc(category.name))
       .limit(1),
@@ -166,7 +159,7 @@ export async function loadTransactionPage(
         month: sql<string>`to_char(${ledgerTransaction.effectiveDate}, 'YYYY-MM')`,
       })
       .from(ledgerTransaction)
-      .where(and(live, eq(ledgerTransaction.book, book), eq(ledgerTransaction.kind, kind))),
+      .where(and(live, eq(ledgerTransaction.kind, kind))),
     // Archived types too: the filter must reach older transactions recorded under them.
     db
       .select({
@@ -176,7 +169,7 @@ export async function loadTransactionPage(
         archived: sql<boolean>`${category.archivedAt} is not null`,
       })
       .from(category)
-      .where(and(eq(category.book, book), eq(category.kind, kind)))
+      .where(eq(category.kind, kind))
       .orderBy(asc(category.name)),
   ]);
 
@@ -191,7 +184,6 @@ export async function loadTransactionPage(
     : null;
 
   return {
-    book,
     kind,
     role: user.role,
     month,
@@ -238,7 +230,6 @@ function formText(data: FormData, key: string) {
 
 function snapshot(
   row: {
-    book: LedgerBook;
     kind: TransactionKind;
     effectiveDate: string;
     amount: number;
@@ -250,7 +241,6 @@ function snapshot(
   proofFileName: string | null,
 ): AuditSnapshots["transaction"] {
   return {
-    book: row.book,
     kind: row.kind,
     categoryName,
     effectiveDate: row.effectiveDate,
@@ -276,7 +266,6 @@ async function findTransaction(executor: typeof db, id: string) {
 export async function saveTransactionForm(user: StaffUser, data: FormData): Promise<SaveResult> {
   const parsed = saveFieldsSchema.safeParse({
     id: formText(data, "id") || undefined,
-    book: formText(data, "book"),
     kind: formText(data, "kind"),
     effectiveDate: formText(data, "effectiveDate"),
     categoryId: formText(data, "categoryId") ?? "",
@@ -306,8 +295,7 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
   }
 
   const existing = fields.id ? await findTransaction(db, fields.id) : undefined;
-  // A transaction never moves between books or kinds; the form always edits within one list.
-  if (fields.id && (!existing || existing.kind !== fields.kind || existing.book !== fields.book)) {
+  if (fields.id && (!existing || existing.kind !== fields.kind)) {
     throw new Error("Transaksi tidak ditemukan atau sudah dihapus.");
   }
 
@@ -315,7 +303,6 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
     .select({
       id: category.id,
       name: category.name,
-      book: category.book,
       kind: category.kind,
       archivedAt: category.archivedAt,
     })
@@ -323,7 +310,6 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
     .where(eq(category.id, fields.categoryId));
   const categoryAllowed =
     chosenCategory &&
-    chosenCategory.book === fields.book &&
     chosenCategory.kind === fields.kind &&
     (!chosenCategory.archivedAt || chosenCategory.id === existing?.categoryId);
   if (!categoryAllowed) {
@@ -331,7 +317,6 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
   }
 
   const values = {
-    book: fields.book,
     kind: fields.kind,
     categoryId: chosenCategory.id,
     effectiveDate: fields.effectiveDate,
@@ -376,7 +361,7 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
           entity: "transaction",
           entityId: existing.id,
           entityLabel: `${chosenCategory.name} · ${ref}`,
-          summary: `Mengubah transaksi ${noun} di ${bookLabels[fields.book]}`,
+          summary: `Mengubah transaksi ${noun}`,
           before: snapshot(existing, existing.categoryName, existing.proofFileName),
           after,
         });
@@ -394,7 +379,7 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
         entity: "transaction",
         entityId: created.id,
         entityLabel: `${chosenCategory.name} · ${ref}`,
-        summary: `Menambahkan transaksi ${noun} di ${bookLabels[fields.book]}`,
+        summary: `Menambahkan transaksi ${noun}`,
         after,
       });
       return { ok: true as const, ref };
@@ -425,7 +410,7 @@ export async function softDeleteTransaction(user: StaffUser, data: { id: string 
       entity: "transaction",
       entityId: existing.id,
       entityLabel: `${existing.categoryName} · ${ref}`,
-      summary: `Menghapus transaksi ${kindCopy[existing.kind].noun} di ${bookLabels[existing.book]}`,
+      summary: `Menghapus transaksi ${kindCopy[existing.kind].noun}`,
       before: snapshot(existing, existing.categoryName, existing.proofFileName),
     });
   });
@@ -523,9 +508,7 @@ export async function importTransactionCsv(
   const categories = await db
     .select({ id: category.id, name: category.name, code: category.code })
     .from(category)
-    .where(
-      and(eq(category.book, data.book), eq(category.kind, data.kind), isNull(category.archivedAt)),
-    );
+    .where(and(eq(category.kind, data.kind), isNull(category.archivedAt)));
   const byCode = new Map(categories.map((row) => [row.code.trim().toUpperCase(), row]));
   const byName = new Map(categories.map((row) => [normalizeName(row.name), row]));
 
@@ -573,7 +556,6 @@ export async function importTransactionCsv(
     parsedRows.push({
       categoryName: matched!.name,
       values: {
-        book: data.book,
         kind: data.kind,
         categoryId: matched!.id,
         effectiveDate: effectiveDate!,
@@ -603,11 +585,10 @@ export async function importTransactionCsv(
         entity: "transaction",
         entityId: row.id,
         entityLabel: `${source.categoryName} · ${ref}`,
-        summary: `Menambahkan transaksi ${noun} di ${bookLabels[data.book]}`,
+        summary: `Menambahkan transaksi ${noun}`,
         note: `Impor CSV: ${data.fileName}`,
         after: snapshot(
           {
-            book: data.book,
             kind: data.kind,
             effectiveDate: source.values.effectiveDate,
             amount: source.values.amount,
