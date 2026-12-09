@@ -8,7 +8,7 @@ import { FileDropzone } from "@/components/file-dropzone";
 import { InfoNote } from "@/components/info-note";
 import { importTransactions } from "@/functions/transactions";
 
-import { kindCopy, paymentMethods, type TransactionKind } from "./model";
+import { kindCopy, paymentMethods, transactionScales, type TransactionKind } from "./model";
 
 // Browsers report CSV as text/csv, or as the Excel type on Windows.
 const csvAccept = ["text/csv", "application/vnd.ms-excel", "text/plain"] as const;
@@ -92,7 +92,8 @@ export function ImportDialog({
         <InfoNote>
           <p>
             Kolom: <strong>tanggal</strong> (YYYY-MM-DD atau DD/MM/YYYY), <strong>kode_tipe</strong>{" "}
-            atau nama tipe, <strong>jumlah</strong>, <strong>metode</strong> (
+            atau nama tipe, <strong>jumlah</strong>, <strong>skala</strong> (
+            {transactionScales.join("/")}, opsional, bawaan kecil), <strong>metode</strong> (
             {paymentMethods.join("/")}, opsional)
             {kind === "expense" ? (
               <>

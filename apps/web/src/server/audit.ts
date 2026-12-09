@@ -12,6 +12,7 @@ export type AuditSnapshots = {
     categoryName: string;
     effectiveDate: string;
     amount: number;
+    scale: "kecil" | "besar";
     paymentMethod: string | null;
     recipient: string | null;
     description: string | null;

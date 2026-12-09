@@ -18,6 +18,9 @@ import { user } from "./auth";
 
 export const transactionKind = pgEnum("transaction_kind", ["income", "expense"]);
 
+// Whether a transaction is a small (kecil) or large (besar) one, chosen by the treasurer.
+export const transactionScale = pgEnum("transaction_scale", ["kecil", "besar"]);
+
 // Metadata for uploaded files (transaction proofs, login background); each is at most 5 MB.
 // The bytes live in S3-compatible object storage under `key`.
 export const storedFile = pgTable("stored_file", {
@@ -94,6 +97,7 @@ export const ledgerTransaction = pgTable(
     effectiveDate: date("effective_date", { mode: "string" }).notNull(),
     // Integer rupiah; never floating point.
     amount: bigint("amount", { mode: "number" }).notNull(),
+    scale: transactionScale("scale").default("kecil").notNull(),
     paymentMethod: text("payment_method"),
     recipient: text("recipient"),
     description: text("description"),

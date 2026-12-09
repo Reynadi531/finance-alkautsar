@@ -15,8 +15,10 @@ import {
   parseAmount,
   paymentMethods,
   shiftMonth,
+  transactionScales,
   type MonthParam,
   type TransactionKind,
+  type TransactionScale,
 } from "@/components/transactions/model";
 import { todayIso } from "@/lib/date-range";
 import { emptyDetailFilters, type DetailFilters } from "@/lib/ledger-filters";
@@ -71,6 +73,7 @@ const rowColumns = {
   kind: ledgerTransaction.kind,
   effectiveDate: ledgerTransaction.effectiveDate,
   amount: ledgerTransaction.amount,
+  scale: ledgerTransaction.scale,
   paymentMethod: ledgerTransaction.paymentMethod,
   recipient: ledgerTransaction.recipient,
   description: ledgerTransaction.description,
@@ -214,6 +217,7 @@ export type FieldErrors = Partial<
     | "effectiveDate"
     | "categoryId"
     | "amount"
+    | "scale"
     | "paymentMethod"
     | "recipient"
     | "description"
@@ -233,6 +237,7 @@ function snapshot(
     kind: TransactionKind;
     effectiveDate: string;
     amount: number;
+    scale: TransactionScale;
     paymentMethod: string | null;
     recipient: string | null;
     description: string | null;
@@ -245,6 +250,7 @@ function snapshot(
     categoryName,
     effectiveDate: row.effectiveDate,
     amount: row.amount,
+    scale: row.scale,
     paymentMethod: row.paymentMethod,
     recipient: row.recipient,
     description: row.description,
@@ -270,6 +276,7 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
     effectiveDate: formText(data, "effectiveDate"),
     categoryId: formText(data, "categoryId") ?? "",
     amount: formText(data, "amount") ?? "",
+    scale: formText(data, "scale"),
     paymentMethod: formText(data, "paymentMethod") ?? "",
     recipient: formText(data, "recipient") ?? "",
     description: formText(data, "description") ?? "",
@@ -321,6 +328,7 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
     categoryId: chosenCategory.id,
     effectiveDate: fields.effectiveDate,
     amount: parseAmount(fields.amount)!,
+    scale: fields.scale,
     paymentMethod: fields.paymentMethod || null,
     recipient: fields.kind === "expense" ? fields.recipient || null : (existing?.recipient ?? null),
     description: fields.description || null,
@@ -435,6 +443,8 @@ const headerAliases: Record<string, string> = {
   "jumlah_(rp)": "amount",
   metode: "method",
   metode_pembayaran: "method",
+  skala: "scale",
+  skala_transaksi: "scale",
   penerima: "recipient",
   keterangan: "description",
 };
@@ -544,6 +554,11 @@ export async function importTransactionCsv(
     );
     if (methodInput && !method) problems.push(`metode harus ${paymentMethods.join(", ")}`);
 
+    // Optional; rows without it are recorded as small transactions.
+    const scaleInput = cell("scale").toLowerCase();
+    const scale = transactionScales.find((option) => option === scaleInput);
+    if (scaleInput && !scale) problems.push(`skala harus ${transactionScales.join(" atau ")}`);
+
     const recipient = data.kind === "expense" ? cell("recipient") : "";
     const description = cell("description");
     if (recipient.length > 120) problems.push("penerima maksimal 120 karakter");
@@ -560,6 +575,7 @@ export async function importTransactionCsv(
         categoryId: matched!.id,
         effectiveDate: effectiveDate!,
         amount: amount!,
+        scale: scale ?? "kecil",
         paymentMethod: method ?? null,
         recipient: recipient || null,
         description: description || null,
@@ -592,6 +608,7 @@ export async function importTransactionCsv(
             kind: data.kind,
             effectiveDate: source.values.effectiveDate,
             amount: source.values.amount,
+            scale: source.values.scale ?? "kecil",
             paymentMethod: source.values.paymentMethod ?? null,
             recipient: source.values.recipient ?? null,
             description: source.values.description ?? null,

@@ -7,7 +7,7 @@ import { AppDialog } from "@/components/app-dialog";
 import { formatLongDate, todayIso } from "@/lib/date-range";
 import { formatRupiah } from "@/lib/money";
 
-import { kindCopy, type TransactionKind } from "./model";
+import { kindCopy, transactionScaleLabels, type TransactionKind } from "./model";
 import type { TransactionListRow } from "./transaction-table";
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
@@ -78,6 +78,7 @@ export function TransactionDetailDialog({
               <span className="ml-1 font-normal text-ink-muted">(diarsipkan)</span>
             ) : null}
           </DetailRow>
+          <DetailRow label="Skala transaksi">{transactionScaleLabels[row.scale]}</DetailRow>
           <DetailRow label="Metode pembayaran">{row.paymentMethod ?? "Tidak dicatat"}</DetailRow>
           {kind === "expense" ? (
             <DetailRow label="Penerima">{row.recipient ?? "Tidak dicatat"}</DetailRow>

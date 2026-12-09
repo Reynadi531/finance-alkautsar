@@ -5,14 +5,22 @@ import { kindCopy } from "@/components/transactions/model";
 
 const examples = {
   income: [
-    ["tanggal", "kode_tipe", "jumlah", "metode", "keterangan"],
-    ["2026-10-31", "PM-002", "2.450.000", "Transfer", "Kotak infaq pekan keempat"],
-    ["30/10/2026", "Donasi", "1000000", "Tunai", "Donasi keluarga H. Umar"],
+    ["tanggal", "kode_tipe", "jumlah", "skala", "metode", "keterangan"],
+    ["2026-10-31", "PM-002", "2.450.000", "besar", "Transfer", "Kotak infaq pekan keempat"],
+    ["30/10/2026", "Donasi", "1000000", "kecil", "Tunai", "Donasi keluarga H. Umar"],
   ],
   expense: [
-    ["tanggal", "kode_tipe", "jumlah", "metode", "penerima", "keterangan"],
-    ["2026-10-30", "PK-004", "875.000", "Transfer", "PLN dan PDAM", "Listrik dan air Oktober"],
-    ["29/10/2026", "Kebersihan", "250000", "Tunai", "", "Alat kebersihan"],
+    ["tanggal", "kode_tipe", "jumlah", "skala", "metode", "penerima", "keterangan"],
+    [
+      "2026-10-30",
+      "PK-004",
+      "875.000",
+      "besar",
+      "Transfer",
+      "PLN dan PDAM",
+      "Listrik dan air Oktober",
+    ],
+    ["29/10/2026", "Kebersihan", "250000", "kecil", "Tunai", "", "Alat kebersihan"],
   ],
 };
 

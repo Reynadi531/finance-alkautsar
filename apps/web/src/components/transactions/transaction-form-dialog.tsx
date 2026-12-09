@@ -26,13 +26,20 @@ import {
   kindCopy,
   paymentMethods,
   transactionFormSchema,
+  transactionScaleLabels,
+  transactionScales,
   type TransactionFormValues,
   type TransactionKind,
+  type TransactionScale,
 } from "./model";
 import type { TransactionListRow } from "./transaction-table";
 
 const proofAccept = ["image/jpeg", "image/png", "application/pdf"] as const;
 const methodOptions = paymentMethods.map((method) => ({ value: method, label: method }));
+const scaleOptions = transactionScales.map((scale) => ({
+  value: scale,
+  label: transactionScaleLabels[scale],
+}));
 
 type Category = TransactionPageData["categories"][number];
 
@@ -82,6 +89,7 @@ export function TransactionFormDialog({
       effectiveDate: row?.effectiveDate ?? todayIso(),
       categoryId: row?.categoryId ?? "",
       amount: row ? formatAmountInput(String(row.amount)) : "",
+      scale: row?.scale ?? "kecil",
       paymentMethod: row?.paymentMethod ?? "",
       recipient: row?.recipient ?? "",
       description: row?.description ?? "",
@@ -231,6 +239,25 @@ export function TransactionFormDialog({
                     onChange={(event) => field.handleChange(formatAmountInput(event.target.value))}
                     onBlur={field.handleBlur}
                     className={fieldControlClassName}
+                    {...invalidProps(id, error)}
+                  />
+                </FormField>
+              );
+            }}
+          </form.Field>
+
+          <form.Field name="scale">
+            {(field) => {
+              const id = `${formId}-scale`;
+              const error = firstError(field.state.meta.errors) ?? serverErrors.scale;
+              return (
+                <FormField id={id} label="Skala transaksi" required error={error}>
+                  <AppSelect
+                    id={id}
+                    value={field.state.value}
+                    onValueChange={(value) => field.handleChange(value as TransactionScale)}
+                    options={scaleOptions}
+                    placeholder="Pilih skala"
                     {...invalidProps(id, error)}
                   />
                 </FormField>

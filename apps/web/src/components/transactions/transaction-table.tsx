@@ -9,14 +9,24 @@ import type { ReactNode } from "react";
 
 import { DataTable, TableMessage, Td, Th, Tr } from "@/components/data-table";
 import { SignedAmount } from "@/components/signed-amount";
+import { StatusBadge } from "@/components/status-badge";
 import type { TransactionPageData } from "@/functions/transactions";
 import { formatTableDate } from "@/lib/date-range";
 
-import { proofTypeLabel } from "./model";
+import { proofTypeLabel, type TransactionScale } from "./model";
 
 export type TransactionListRow = TransactionPageData["rows"][number];
 
-const COLUMN_COUNT = 7;
+const COLUMN_COUNT = 8;
+
+/** "Kecil" / "Besar" label; large transactions stand out in the brand tone. */
+export function ScaleBadge({ scale }: { scale: TransactionScale }) {
+  return (
+    <StatusBadge tone={scale === "besar" ? "brand" : "neutral"}>
+      {scale === "besar" ? "Besar" : "Kecil"}
+    </StatusBadge>
+  );
+}
 
 /** Attachment indicator: file type badge linking to the proof, or a muted dash. */
 export function ProofBadge({ row }: { row: TransactionListRow }) {
@@ -109,6 +119,7 @@ function TransactionCard({ row, ...handlers }: RowHandlers & { row: TransactionL
       ) : null}
       <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
         <div className="flex items-center gap-2 text-[11px] text-ink-muted">
+          <ScaleBadge scale={row.scale} />
           {row.paymentMethod ? <span>{row.paymentMethod}</span> : null}
           <ProofBadge row={row} />
         </div>
@@ -136,12 +147,13 @@ export function TransactionTable({
   return (
     <>
       <div className="hidden lg:block">
-        <DataTable className="min-w-[860px]">
+        <DataTable className="min-w-[940px]">
           <thead>
             <tr>
               <Th className="w-[112px]">Tanggal</Th>
               <Th className="w-[185px]">Kategori</Th>
               <Th className="w-[165px]">Jumlah</Th>
+              <Th className="w-[85px]">Skala</Th>
               <Th className="w-[125px]">Metode</Th>
               <Th>Keterangan</Th>
               <Th className="w-[105px]">Bukti</Th>
@@ -163,6 +175,9 @@ export function TransactionTable({
                   </Td>
                   <Td>
                     <SignedAmount kind={row.kind} amount={row.amount} />
+                  </Td>
+                  <Td>
+                    <ScaleBadge scale={row.scale} />
                   </Td>
                   <Td>{row.paymentMethod ?? <span className="text-ink-subtle">—</span>}</Td>
                   <Td className="max-w-[260px]">

@@ -31,7 +31,7 @@ function textResponse(message: string, status: number) {
 
 /**
  * GET /api/laporan/export?format=xlsx|pdf&from=YYYY-MM-DD&to=YYYY-MM-DD&kind=all|income|expense&running=1|0
- *   [&q=…&cat=id1,id2&method=Tunai,none&min=…&max=…&proof=with|without]
+ *   [&q=…&cat=id1,id2&method=Tunai,none&min=…&max=…&skala=kecil|besar&proof=with|without]
  * Builds the S06 cash report file from the same ledger computation as the screen and records
  * an audit entry. Admin and treasurer only.
  */

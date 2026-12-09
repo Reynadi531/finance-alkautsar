@@ -1,4 +1,5 @@
 import { roleLabels } from "@/components/app-shell/navigation";
+import { transactionScaleLabels } from "@/components/transactions/constants";
 import { formatLongDate } from "@/lib/date-range";
 import { formatRupiah } from "@/lib/money";
 import { transactionKindLabels } from "@/lib/references";
@@ -118,6 +119,11 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
     categoryName: { label: "Kategori", format: text },
     kind: { label: "Jenis", format: kindText },
     description: { label: "Keterangan", format: text },
+    scale: {
+      label: "Skala transaksi",
+      format: (value) =>
+        transactionScaleLabels[value as keyof typeof transactionScaleLabels] ?? String(value),
+    },
     paymentMethod: { label: "Metode pembayaran", format: text },
     recipient: { label: "Penerima", format: text },
     proofFileName: { label: "Bukti transaksi", format: text },

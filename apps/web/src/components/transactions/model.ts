@@ -7,7 +7,7 @@ import {
 } from "@/lib/ledger-filters";
 import { pageParam } from "@/lib/pagination";
 
-import { MAX_AMOUNT, paymentMethods, type PaymentMethod } from "./constants";
+import { MAX_AMOUNT, paymentMethods, transactionScales, type PaymentMethod } from "./constants";
 
 /**
  * Shared rules and copy for the income (S02) and expense (S03) screens. Imported by both
@@ -18,7 +18,14 @@ export type TransactionKind = "income" | "expense";
 
 export const TRANSACTION_PAGE_SIZE = 5;
 
-export { MAX_AMOUNT, paymentMethods, type PaymentMethod } from "./constants";
+export {
+  MAX_AMOUNT,
+  paymentMethods,
+  transactionScaleLabels,
+  transactionScales,
+  type PaymentMethod,
+  type TransactionScale,
+} from "./constants";
 
 /** Per-kind wording, routes and colours. Everything that differs between S02 and S03. */
 export const kindCopy = {
@@ -178,6 +185,7 @@ export const transactionFormSchema = z.object({
   effectiveDate: z.iso.date("Pilih tanggal transaksi."),
   categoryId: z.string().min(1, "Pilih tipe transaksi."),
   amount: amountFieldSchema,
+  scale: z.enum(transactionScales, "Pilih skala transaksi."),
   paymentMethod: z.string(),
   recipient: z.string().max(120, "Penerima maksimal 120 karakter."),
   description: z.string().max(500, "Keterangan maksimal 500 karakter."),
@@ -219,6 +227,7 @@ export const saveFieldsSchema = z.object({
   effectiveDate: z.iso.date("Pilih tanggal transaksi."),
   categoryId: z.string().min(1, "Pilih tipe transaksi."),
   amount: amountFieldSchema,
+  scale: z.enum(transactionScales, "Pilih skala transaksi."),
   paymentMethod: z
     .string()
     .refine((value) => value === "" || isPaymentMethod(value), "Metode pembayaran tidak dikenal."),
