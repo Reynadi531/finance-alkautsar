@@ -1,4 +1,9 @@
-import { category, ledgerTransaction, storedFile } from "@keuangan-alkautsar/db/schema/finance";
+import {
+  category,
+  ledger,
+  ledgerTransaction,
+  storedFile,
+} from "@keuangan-alkautsar/db/schema/finance";
 import { and, asc, desc, eq, gte, isNull, lte, sql, type SQL } from "drizzle-orm";
 import type z from "zod";
 
@@ -15,10 +20,8 @@ import {
   parseAmount,
   paymentMethods,
   shiftMonth,
-  transactionScales,
   type MonthParam,
   type TransactionKind,
-  type TransactionScale,
 } from "@/components/transactions/model";
 import { todayIso } from "@/lib/date-range";
 import { emptyDetailFilters, type DetailFilters } from "@/lib/ledger-filters";
@@ -34,6 +37,7 @@ import {
   saveUpload,
 } from "@/server/files";
 import { detailFilterConditions, searchCondition } from "@/server/ledger-filters";
+import { accessibleLedgers, inScope, resolveLedgerScope, type LedgerScope } from "@/server/ledgers";
 import { db } from "@/services";
 
 /**
@@ -46,16 +50,17 @@ type StaffUser = ReturnType<typeof requireRole>;
 const live = isNull(ledgerTransaction.deletedAt);
 
 /**
- * Filters for the list and the CSV export: kind, month (unless "all"), free-text search and the
- * detailed filter (type, method, amount, proof, date range).
+ * Filters for the list and the CSV export: ledgers, kind, month (unless "all"), free-text search
+ * and the detailed filter (type, method, amount, proof, date range).
  */
 export function transactionFilters(
+  scope: LedgerScope,
   kind: TransactionKind,
   month: MonthParam,
   q: string,
   filters: DetailFilters = emptyDetailFilters,
 ) {
-  const conditions: (SQL | undefined)[] = [live, eq(ledgerTransaction.kind, kind)];
+  const conditions: (SQL | undefined)[] = [live, inScope(scope), eq(ledgerTransaction.kind, kind)];
   if (month !== "all") {
     const range = monthRange(month);
     conditions.push(
@@ -70,10 +75,12 @@ export function transactionFilters(
 const rowColumns = {
   id: ledgerTransaction.id,
   number: ledgerTransaction.number,
+  ledgerId: ledger.id,
+  ledgerName: ledger.name,
+  ledgerArchived: sql<boolean>`${ledger.archivedAt} is not null`,
   kind: ledgerTransaction.kind,
   effectiveDate: ledgerTransaction.effectiveDate,
   amount: ledgerTransaction.amount,
-  scale: ledgerTransaction.scale,
   paymentMethod: ledgerTransaction.paymentMethod,
   recipient: ledgerTransaction.recipient,
   description: ledgerTransaction.description,
@@ -93,6 +100,7 @@ export function selectTransactions(where: SQL, page?: { limit: number; offset: n
     .select(rowColumns)
     .from(ledgerTransaction)
     .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
+    .innerJoin(ledger, eq(ledger.id, ledgerTransaction.ledgerId))
     .leftJoin(storedFile, eq(storedFile.id, ledgerTransaction.proofFileId))
     .where(where)
     .orderBy(desc(ledgerTransaction.effectiveDate), desc(ledgerTransaction.number));
@@ -109,7 +117,7 @@ export function withRef<
   return { ...row, ref: transactionRef(row.kind, row.number, row.effectiveDate) };
 }
 
-async function monthTotals(kind: TransactionKind, month: MonthParam) {
+async function monthTotals(scope: LedgerScope, kind: TransactionKind, month: MonthParam) {
   const [row] = await db
     .select({
       total: sql<string>`coalesce(sum(${ledgerTransaction.amount}), 0)`,
@@ -117,7 +125,7 @@ async function monthTotals(kind: TransactionKind, month: MonthParam) {
     })
     .from(ledgerTransaction)
     .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-    .where(transactionFilters(kind, month, ""));
+    .where(transactionFilters(scope, kind, month, ""));
   return { total: Number(row.total), count: row.count };
 }
 
@@ -126,14 +134,15 @@ export type TransactionPageData = Awaited<ReturnType<typeof loadTransactionPage>
 /** Everything S02/S03 render: summaries for the month, top category, one page of rows. */
 export async function loadTransactionPage(
   user: StaffUser,
-  { kind, month, q, page, filters }: z.infer<typeof transactionPageInputSchema>,
+  { ledger: ledgerId, kind, month, q, page, filters }: z.infer<typeof transactionPageInputSchema>,
 ) {
-  const where = transactionFilters(kind, month, q, filters);
+  const scope = await resolveLedgerScope(user, ledgerId);
+  const where = transactionFilters(scope, kind, month, q, filters);
   const previousMonth = month === "all" ? null : shiftMonth(month, -1);
 
   const [current, previous, top, rows, [matching], monthRows, categoryRows] = await Promise.all([
-    monthTotals(kind, month),
-    previousMonth ? monthTotals(kind, previousMonth) : null,
+    monthTotals(scope, kind, month),
+    previousMonth ? monthTotals(scope, kind, previousMonth) : null,
     db
       .select({
         name: category.name,
@@ -141,7 +150,7 @@ export async function loadTransactionPage(
       })
       .from(ledgerTransaction)
       .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
-      .where(transactionFilters(kind, month, ""))
+      .where(transactionFilters(scope, kind, month, ""))
       .groupBy(category.id, category.name)
       .orderBy(desc(sql`2`), asc(category.name))
       .limit(1),
@@ -162,7 +171,7 @@ export async function loadTransactionPage(
         month: sql<string>`to_char(${ledgerTransaction.effectiveDate}, 'YYYY-MM')`,
       })
       .from(ledgerTransaction)
-      .where(and(live, eq(ledgerTransaction.kind, kind))),
+      .where(and(live, inScope(scope), eq(ledgerTransaction.kind, kind))),
     // Archived types too: the filter must reach older transactions recorded under them.
     db
       .select({
@@ -214,10 +223,10 @@ export async function loadTransactionPage(
 
 export type FieldErrors = Partial<
   Record<
+    | "ledgerId"
     | "effectiveDate"
     | "categoryId"
     | "amount"
-    | "scale"
     | "paymentMethod"
     | "recipient"
     | "description"
@@ -237,20 +246,20 @@ function snapshot(
     kind: TransactionKind;
     effectiveDate: string;
     amount: number;
-    scale: TransactionScale;
     paymentMethod: string | null;
     recipient: string | null;
     description: string | null;
   },
+  ledgerName: string,
   categoryName: string,
   proofFileName: string | null,
 ): AuditSnapshots["transaction"] {
   return {
+    ledgerName,
     kind: row.kind,
     categoryName,
     effectiveDate: row.effectiveDate,
     amount: row.amount,
-    scale: row.scale,
     paymentMethod: row.paymentMethod,
     recipient: row.recipient,
     description: row.description,
@@ -263,20 +272,44 @@ async function findTransaction(executor: typeof db, id: string) {
     .select(rowColumns)
     .from(ledgerTransaction)
     .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
+    .innerJoin(ledger, eq(ledger.id, ledgerTransaction.ledgerId))
     .leftJoin(storedFile, eq(storedFile.id, ledgerTransaction.proofFileId))
     .where(and(eq(ledgerTransaction.id, id), live));
   return row;
+}
+
+/**
+ * The transaction, if the user may change it: its ledger must be one they can open and not
+ * archived.
+ */
+async function requireEditable(user: StaffUser, id: string) {
+  const [existing, ledgers] = await Promise.all([findTransaction(db, id), accessibleLedgers(user)]);
+  if (!existing || !ledgers.some((row) => row.id === existing.ledgerId)) {
+    throw new Error("Transaksi tidak ditemukan atau sudah dihapus.");
+  }
+  if (existing.ledgerArchived) {
+    throw new Error(
+      `Buku kas “${existing.ledgerName}” sudah diarsipkan, jadi transaksinya tidak bisa diubah.`,
+    );
+  }
+  return existing;
+}
+
+/** The ledger to record in, or null when the user may not write to it. */
+async function findWritableLedger(user: StaffUser, ledgerId: string) {
+  const ledgers = await accessibleLedgers(user);
+  return ledgers.find((row) => row.id === ledgerId && !row.archived) ?? null;
 }
 
 /** Creates (no `id`) or updates a transaction from the S02/S03 form, with optional proof file. */
 export async function saveTransactionForm(user: StaffUser, data: FormData): Promise<SaveResult> {
   const parsed = saveFieldsSchema.safeParse({
     id: formText(data, "id") || undefined,
+    ledgerId: formText(data, "ledgerId"),
     kind: formText(data, "kind"),
     effectiveDate: formText(data, "effectiveDate"),
     categoryId: formText(data, "categoryId") ?? "",
     amount: formText(data, "amount") ?? "",
-    scale: formText(data, "scale"),
     paymentMethod: formText(data, "paymentMethod") ?? "",
     recipient: formText(data, "recipient") ?? "",
     description: formText(data, "description") ?? "",
@@ -301,9 +334,13 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
     }
   }
 
-  const existing = fields.id ? await findTransaction(db, fields.id) : undefined;
-  if (fields.id && (!existing || existing.kind !== fields.kind)) {
+  const existing = fields.id ? await requireEditable(user, fields.id) : undefined;
+  if (existing && existing.kind !== fields.kind) {
     throw new Error("Transaksi tidak ditemukan atau sudah dihapus.");
+  }
+  const chosenLedger = await findWritableLedger(user, fields.ledgerId);
+  if (!chosenLedger) {
+    return { ok: false, fieldErrors: { ledgerId: "Pilih buku kas aktif yang dapat Anda akses." } };
   }
 
   const [chosenCategory] = await db
@@ -324,11 +361,11 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
   }
 
   const values = {
+    ledgerId: chosenLedger.id,
     kind: fields.kind,
     categoryId: chosenCategory.id,
     effectiveDate: fields.effectiveDate,
     amount: parseAmount(fields.amount)!,
-    scale: fields.scale,
     paymentMethod: fields.paymentMethod || null,
     recipient: fields.kind === "expense" ? fields.recipient || null : (existing?.recipient ?? null),
     description: fields.description || null,
@@ -355,7 +392,7 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
         proofFileName = upload.name;
       }
 
-      const after = snapshot(values, chosenCategory.name, proofFileName);
+      const after = snapshot(values, chosenLedger.name, chosenCategory.name, proofFileName);
 
       if (existing) {
         await tx
@@ -370,7 +407,12 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
           entityId: existing.id,
           entityLabel: `${chosenCategory.name} · ${ref}`,
           summary: `Mengubah transaksi ${noun}`,
-          before: snapshot(existing, existing.categoryName, existing.proofFileName),
+          before: snapshot(
+            existing,
+            existing.ledgerName,
+            existing.categoryName,
+            existing.proofFileName,
+          ),
           after,
         });
         return { ok: true as const, ref };
@@ -402,10 +444,7 @@ export async function saveTransactionForm(user: StaffUser, data: FormData): Prom
 
 /** Soft-deletes a transaction (sets `deletedAt`) and records it in the change log. */
 export async function softDeleteTransaction(user: StaffUser, data: { id: string }) {
-  const existing = await findTransaction(db, data.id);
-  if (!existing) {
-    throw new Error("Transaksi tidak ditemukan atau sudah dihapus.");
-  }
+  const existing = await requireEditable(user, data.id);
   const ref = transactionRef(existing.kind, existing.number, existing.effectiveDate);
   await db.transaction(async (tx) => {
     await tx
@@ -419,7 +458,12 @@ export async function softDeleteTransaction(user: StaffUser, data: { id: string 
       entityId: existing.id,
       entityLabel: `${existing.categoryName} · ${ref}`,
       summary: `Menghapus transaksi ${kindCopy[existing.kind].noun}`,
-      before: snapshot(existing, existing.categoryName, existing.proofFileName),
+      before: snapshot(
+        existing,
+        existing.ledgerName,
+        existing.categoryName,
+        existing.proofFileName,
+      ),
     });
   });
   return { ref };
@@ -443,8 +487,6 @@ const headerAliases: Record<string, string> = {
   "jumlah_(rp)": "amount",
   metode: "method",
   metode_pembayaran: "method",
-  skala: "scale",
-  skala_transaksi: "scale",
   penerima: "recipient",
   keterangan: "description",
 };
@@ -488,6 +530,9 @@ export async function importTransactionCsv(
   user: StaffUser,
   data: z.infer<typeof importInputSchema>,
 ): Promise<ImportResult> {
+  const chosenLedger = await findWritableLedger(user, data.ledgerId);
+  if (!chosenLedger) throw new Error("Pilih buku kas aktif yang dapat Anda akses.");
+
   const rows = parseCsv(data.text);
   const fail = (line: number, message: string): ImportResult => ({
     ok: false,
@@ -554,11 +599,6 @@ export async function importTransactionCsv(
     );
     if (methodInput && !method) problems.push(`metode harus ${paymentMethods.join(", ")}`);
 
-    // Optional; rows without it are recorded as small transactions.
-    const scaleInput = cell("scale").toLowerCase();
-    const scale = transactionScales.find((option) => option === scaleInput);
-    if (scaleInput && !scale) problems.push(`skala harus ${transactionScales.join(" atau ")}`);
-
     const recipient = data.kind === "expense" ? cell("recipient") : "";
     const description = cell("description");
     if (recipient.length > 120) problems.push("penerima maksimal 120 karakter");
@@ -571,11 +611,11 @@ export async function importTransactionCsv(
     parsedRows.push({
       categoryName: matched!.name,
       values: {
+        ledgerId: chosenLedger.id,
         kind: data.kind,
         categoryId: matched!.id,
         effectiveDate: effectiveDate!,
         amount: amount!,
-        scale: scale ?? "kecil",
         paymentMethod: method ?? null,
         recipient: recipient || null,
         description: description || null,
@@ -608,11 +648,11 @@ export async function importTransactionCsv(
             kind: data.kind,
             effectiveDate: source.values.effectiveDate,
             amount: source.values.amount,
-            scale: source.values.scale ?? "kecil",
             paymentMethod: source.values.paymentMethod ?? null,
             recipient: source.values.recipient ?? null,
             description: source.values.description ?? null,
           },
+          chosenLedger.name,
           source.categoryName,
           null,
         ),

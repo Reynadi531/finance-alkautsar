@@ -1,4 +1,3 @@
-import { Skeleton } from "@keuangan-alkautsar/ui/components/skeleton";
 import { createFileRoute } from "@tanstack/react-router";
 import { FileDown } from "lucide-react";
 import { useState } from "react";
@@ -7,6 +6,7 @@ import z from "zod";
 import { ActionButton } from "@/components/action-button";
 import { ActiveFilterChips, DetailFilterButton } from "@/components/detail-filter";
 import { InfoNote } from "@/components/info-note";
+import { useLedgerView } from "@/components/ledgers/use-ledger-view";
 import { PageContainer, PageError } from "@/components/page-layout";
 import { PageHeader } from "@/components/page-header";
 import { ExportDialog, type ExportedReport } from "@/components/report/export-dialog";
@@ -16,19 +16,22 @@ import {
   CustomRangeFilter,
   KindFilter,
   MonthFilter,
+  RejectedRangeNote,
   UpdatedStamp,
 } from "@/components/report/report-filters";
 import {
-  invalidRangeMessage,
   isReportFiltered,
   reportKinds,
+  resolveReportRange,
   type ReportFilters,
   type ReportKind,
 } from "@/components/report/report-query";
+import { ReportSkeleton } from "@/components/report/report-skeleton";
 import { ReportSummary } from "@/components/report/report-summary";
+import { ReportTabs } from "@/components/report/report-tabs";
 import { SearchInput } from "@/components/search-input";
 import { getCashReport } from "@/functions/report";
-import { currentMonthRange, isoDateSchema, type DateRange } from "@/lib/date-range";
+import { isoDateSchema, type DateRange } from "@/lib/date-range";
 import {
   detailFilterSearchShape,
   detailFiltersFromSearch,
@@ -64,20 +67,12 @@ function resolveFilters(search: ReportSearch): ReportFilters {
   return filters;
 }
 
-/** A range from the URL, or the current month; a reversed range is rejected (flagged). */
-function resolveRange(search: ReportSearch): DateRange & { rejected: boolean } {
-  if (search.from && search.to) {
-    if (search.from <= search.to) return { from: search.from, to: search.to, rejected: false };
-    return { ...currentMonthRange(), rejected: true };
-  }
-  return { ...currentMonthRange(), rejected: false };
-}
-
-export const Route = createFileRoute("/_auth/dashboard/laporan")({
+export const Route = createFileRoute("/_auth/dashboard/laporan/")({
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => {
-    const { rejected: _rejected, ...range } = resolveRange(search);
+    const { rejected: _rejected, ...range } = resolveReportRange(search);
     return {
+      ledger: search.buku,
       ...range,
       kind: search.kind ?? ("all" as ReportKind),
       q: search.q ?? "",
@@ -88,7 +83,7 @@ export const Route = createFileRoute("/_auth/dashboard/laporan")({
   loader: ({ deps }) => getCashReport({ data: deps }),
   head: () => ({ meta: [{ title: "Laporan kas · ruangmasjid" }] }),
   component: CashReportPage,
-  pendingComponent: CashReportSkeleton,
+  pendingComponent: ReportSkeleton,
   errorComponent: () => (
     <PageError
       title="Laporan kas gagal dimuat"
@@ -104,8 +99,9 @@ function CashReportPage() {
   const [exportOpen, setExportOpen] = useState(false);
   const [exported, setExported] = useState<ExportedReport | null>(null);
   const [successOpen, setSuccessOpen] = useState(false);
-  const rejected = resolveRange(search).rejected;
+  const rejected = resolveReportRange(search).rejected;
   const { query } = report;
+  const { label: ledgerLabel, showLedgerNames, canConsolidate } = useLedgerView();
 
   const setRange = ({ from, to }: DateRange) =>
     navigate({ search: (prev) => ({ ...prev, from, to, page: undefined }) });
@@ -119,6 +115,7 @@ function CashReportPage() {
   return (
     <PageContainer>
       <PageHeader
+        breadcrumbs={[ledgerLabel, "Laporan kas"]}
         title="Laporan kas"
         description="Pantau arus dana dan unduh laporan keuangan masjid."
         action={
@@ -132,6 +129,8 @@ function CashReportPage() {
           </ActionButton>
         }
       />
+
+      {canConsolidate ? <ReportTabs from={search.from} to={search.to} /> : null}
 
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -182,15 +181,7 @@ function CashReportPage() {
           summary={`Masuk ${formatRupiah(report.shownIncome)} · Keluar ${formatRupiah(report.shownExpense)}`}
           onChange={setFilters}
         />
-        {rejected ? (
-          <p
-            role="alert"
-            className="rounded-lg bg-expense-surface px-4 py-3 text-[13px] text-expense"
-          >
-            Rentang tanggal di tautan ditolak: {invalidRangeMessage.toLowerCase()} Laporan
-            menampilkan bulan ini.
-          </p>
-        ) : null}
+        {rejected ? <RejectedRangeNote /> : null}
       </div>
 
       <ReportSummary
@@ -205,6 +196,7 @@ function CashReportPage() {
 
       <LedgerTable
         kind={query.kind}
+        showLedgerNames={showLedgerNames}
         filtered={filtered}
         from={query.from}
         to={query.to}
@@ -231,6 +223,8 @@ function CashReportPage() {
         open={exportOpen}
         onOpenChange={setExportOpen}
         mosqueName={report.mosqueName}
+        ledgerLabel={report.ledgerLabel}
+        canConsolidate={canConsolidate}
         initialQuery={query}
         initialCount={report.total}
         filterSummary={report.filterSummary}
@@ -246,29 +240,6 @@ function CashReportPage() {
         mosqueName={report.mosqueName}
         onClose={() => setSuccessOpen(false)}
       />
-    </PageContainer>
-  );
-}
-
-function CashReportSkeleton() {
-  return (
-    <PageContainer aria-busy="true" aria-label="Memuat laporan kas">
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-9 w-48 rounded-lg bg-white" />
-        <Skeleton className="h-5 w-80 max-w-full rounded-lg bg-white" />
-        <Skeleton className="h-12 w-full rounded-lg bg-white sm:w-[168px]" />
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row">
-        <Skeleton className="h-12 w-full rounded-lg bg-white sm:w-[154px]" />
-        <Skeleton className="h-12 w-full rounded-lg bg-white sm:w-[161px]" />
-        <Skeleton className="h-12 w-full rounded-lg bg-white sm:w-[175px]" />
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, index) => (
-          <Skeleton key={index} className="h-[124px] rounded-[10px] bg-white" />
-        ))}
-      </div>
-      <Skeleton className="h-[472px] rounded-[10px] bg-white" />
     </PageContainer>
   );
 }

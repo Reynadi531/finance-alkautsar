@@ -9,24 +9,14 @@ import type { ReactNode } from "react";
 
 import { DataTable, TableMessage, Td, Th, Tr } from "@/components/data-table";
 import { SignedAmount } from "@/components/signed-amount";
-import { StatusBadge } from "@/components/status-badge";
 import type { TransactionPageData } from "@/functions/transactions";
 import { formatTableDate } from "@/lib/date-range";
 
-import { proofTypeLabel, type TransactionScale } from "./model";
+import { proofTypeLabel } from "./model";
 
 export type TransactionListRow = TransactionPageData["rows"][number];
 
-const COLUMN_COUNT = 8;
-
-/** "Kecil" / "Besar" label; large transactions stand out in the brand tone. */
-export function ScaleBadge({ scale }: { scale: TransactionScale }) {
-  return (
-    <StatusBadge tone={scale === "besar" ? "brand" : "neutral"}>
-      {scale === "besar" ? "Besar" : "Kecil"}
-    </StatusBadge>
-  );
-}
+const COLUMN_COUNT = 7;
 
 /** Attachment indicator: file type badge linking to the proof, or a muted dash. */
 export function ProofBadge({ row }: { row: TransactionListRow }) {
@@ -59,7 +49,7 @@ type RowHandlers = {
   onDelete: (row: TransactionListRow) => void;
 };
 
-/** "Lihat" link plus an overflow menu with edit and delete. */
+/** "Lihat" link plus an overflow menu with edit and delete (not in archived ledgers). */
 function RowActions({ row, onView, onEdit, onDelete }: RowHandlers & { row: TransactionListRow }) {
   return (
     <div className="flex items-center gap-1 text-[12px] font-semibold text-ink-strong">
@@ -71,33 +61,41 @@ function RowActions({ row, onView, onEdit, onDelete }: RowHandlers & { row: Tran
       >
         Lihat
       </button>
-      <span aria-hidden className="text-ink-subtle">
-        ·
-      </span>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          className="flex size-8 items-center justify-center rounded-md text-ink-body outline-none hover:bg-muted-surface focus-visible:ring-2 focus-visible:ring-primary-action/30 data-popup-open:bg-muted-surface"
-          aria-label={`Aksi lain untuk ${row.ref}`}
-        >
-          <Ellipsis className="size-4" aria-hidden />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-40 text-ink">
-          <DropdownMenuItem onClick={() => onEdit(row)}>
-            <Pencil className="size-3.5" aria-hidden />
-            Edit
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onClick={() => onDelete(row)}>
-            <Trash2 className="size-3.5" aria-hidden />
-            Hapus
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {row.ledgerArchived ? null : (
+        <>
+          <span aria-hidden className="text-ink-subtle">
+            ·
+          </span>
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              className="flex size-8 items-center justify-center rounded-md text-ink-body outline-none hover:bg-muted-surface focus-visible:ring-2 focus-visible:ring-primary-action/30 data-popup-open:bg-muted-surface"
+              aria-label={`Aksi lain untuk ${row.ref}`}
+            >
+              <Ellipsis className="size-4" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40 text-ink">
+              <DropdownMenuItem onClick={() => onEdit(row)}>
+                <Pencil className="size-3.5" aria-hidden />
+                Edit
+              </DropdownMenuItem>
+              <DropdownMenuItem variant="destructive" onClick={() => onDelete(row)}>
+                <Trash2 className="size-3.5" aria-hidden />
+                Hapus
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </>
+      )}
     </div>
   );
 }
 
 /** Mobile card for one transaction (design: "tampilan kartu"). */
-function TransactionCard({ row, ...handlers }: RowHandlers & { row: TransactionListRow }) {
+function TransactionCard({
+  row,
+  showLedgerNames,
+  ...handlers
+}: RowHandlers & { row: TransactionListRow; showLedgerNames: boolean }) {
   return (
     <li className="flex flex-col gap-3 rounded-[10px] border border-line bg-white p-4">
       <div className="flex items-start justify-between gap-3">
@@ -106,6 +104,9 @@ function TransactionCard({ row, ...handlers }: RowHandlers & { row: TransactionL
           <span className="text-[11px] text-ink-muted">
             {row.ref} · {formatTableDate(row.effectiveDate)}
           </span>
+          {showLedgerNames ? (
+            <span className="text-[11px] text-ink-muted">{row.ledgerName}</span>
+          ) : null}
         </div>
         <SignedAmount kind={row.kind} amount={row.amount} className="text-sm" />
       </div>
@@ -119,7 +120,6 @@ function TransactionCard({ row, ...handlers }: RowHandlers & { row: TransactionL
       ) : null}
       <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
         <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-          <ScaleBadge scale={row.scale} />
           {row.paymentMethod ? <span>{row.paymentMethod}</span> : null}
           <ProofBadge row={row} />
         </div>
@@ -135,12 +135,15 @@ function TransactionCard({ row, ...handlers }: RowHandlers & { row: TransactionL
  */
 export function TransactionTable({
   rows,
+  showLedgerNames,
   emptyMessage,
   onView,
   onEdit,
   onDelete,
 }: RowHandlers & {
   rows: readonly TransactionListRow[];
+  /** Several ledgers are combined, so each row names its own. */
+  showLedgerNames: boolean;
   emptyMessage: ReactNode;
 }) {
   const handlers = { onView, onEdit, onDelete };
@@ -153,7 +156,6 @@ export function TransactionTable({
               <Th className="w-[112px]">Tanggal</Th>
               <Th className="w-[185px]">Kategori</Th>
               <Th className="w-[165px]">Jumlah</Th>
-              <Th className="w-[85px]">Skala</Th>
               <Th className="w-[125px]">Metode</Th>
               <Th>Keterangan</Th>
               <Th className="w-[105px]">Bukti</Th>
@@ -171,13 +173,13 @@ export function TransactionTable({
                     <div className="flex flex-col gap-1">
                       <span className="text-xs font-semibold text-ink">{row.categoryName}</span>
                       <span className="text-[10px] text-ink-subtle">{row.ref}</span>
+                      {showLedgerNames ? (
+                        <span className="text-[11px] text-ink-muted">{row.ledgerName}</span>
+                      ) : null}
                     </div>
                   </Td>
                   <Td>
                     <SignedAmount kind={row.kind} amount={row.amount} />
-                  </Td>
-                  <Td>
-                    <ScaleBadge scale={row.scale} />
                   </Td>
                   <Td>{row.paymentMethod ?? <span className="text-ink-subtle">—</span>}</Td>
                   <Td className="max-w-[260px]">
@@ -211,7 +213,12 @@ export function TransactionTable({
         ) : (
           <ul className="flex flex-col gap-3">
             {rows.map((row) => (
-              <TransactionCard key={row.id} row={row} {...handlers} />
+              <TransactionCard
+                key={row.id}
+                row={row}
+                showLedgerNames={showLedgerNames}
+                {...handlers}
+              />
             ))}
           </ul>
         )}

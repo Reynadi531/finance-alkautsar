@@ -13,6 +13,7 @@ import { currentMonthRange } from "@/lib/date-range";
 import { authMiddleware } from "@/middleware/auth";
 import { recordAudit, type AuditSnapshots } from "@/server/audit";
 import { adminOnly, requireRole } from "@/server/authz";
+import { uniqueViolation } from "@/server/db-errors";
 import { db } from "@/services";
 
 const kindSchema = z.enum(["income", "expense"]);
@@ -61,18 +62,6 @@ async function audit(
     before: before ? snapshot(before) : null,
     after: after ? snapshot(after) : null,
   });
-}
-
-/** Postgres unique-violation constraint name, if `error` (or a wrapped cause) is one. */
-function uniqueViolation(error: unknown): string | null {
-  let current: unknown = error;
-  for (let depth = 0; current && depth < 5; depth++) {
-    if (typeof current === "object" && "code" in current && current.code === "23505") {
-      return "constraint" in current ? String(current.constraint) : "";
-    }
-    current = typeof current === "object" && "cause" in current ? current.cause : null;
-  }
-  return null;
 }
 
 function nameTakenError(name: string): CategoryFieldErrors {

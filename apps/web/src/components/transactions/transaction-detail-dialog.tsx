@@ -7,7 +7,7 @@ import { AppDialog } from "@/components/app-dialog";
 import { formatLongDate, todayIso } from "@/lib/date-range";
 import { formatRupiah } from "@/lib/money";
 
-import { kindCopy, transactionScaleLabels, type TransactionKind } from "./model";
+import { kindCopy, type TransactionKind } from "./model";
 import type { TransactionListRow } from "./transaction-table";
 
 function DetailRow({ label, children }: { label: string; children: ReactNode }) {
@@ -49,9 +49,11 @@ export function TransactionDetailDialog({
           <ActionButton tone="outline" onClick={() => onOpenChange(false)}>
             Tutup
           </ActionButton>
-          <ActionButton tone="brand" onClick={() => onEdit(row)}>
-            Edit transaksi
-          </ActionButton>
+          {row.ledgerArchived ? null : (
+            <ActionButton tone="brand" onClick={() => onEdit(row)}>
+              Edit transaksi
+            </ActionButton>
+          )}
         </div>
       }
     >
@@ -71,6 +73,7 @@ export function TransactionDetailDialog({
         </div>
 
         <dl className="mt-2">
+          <DetailRow label="Buku kas">{row.ledgerName}</DetailRow>
           <DetailRow label="Tanggal transaksi">{formatLongDate(row.effectiveDate)}</DetailRow>
           <DetailRow label={copy.typeLabel}>
             {row.categoryName}
@@ -78,7 +81,6 @@ export function TransactionDetailDialog({
               <span className="ml-1 font-normal text-ink-muted">(diarsipkan)</span>
             ) : null}
           </DetailRow>
-          <DetailRow label="Skala transaksi">{transactionScaleLabels[row.scale]}</DetailRow>
           <DetailRow label="Metode pembayaran">{row.paymentMethod ?? "Tidak dicatat"}</DetailRow>
           {kind === "expense" ? (
             <DetailRow label="Penerima">{row.recipient ?? "Tidak dicatat"}</DetailRow>

@@ -35,6 +35,13 @@ This project uses PostgreSQL with Drizzle ORM.
 bun run db:push
 ```
 
+A database created before multiple ledgers existed needs one extra step first. It puts every existing transaction in a first ledger ("Kas Utama", or one ledger per old Pembukuan Kecil/Besar book) and is safe to re-run. Back up the database before running it:
+
+```bash
+bun run db:migrate:ledgers
+bun run db:push
+```
+
 Then, run the development server:
 
 ```bash
@@ -103,7 +110,7 @@ docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml up -d
 ```
 
-The image does not apply the database schema; run `bun run db:push` against the production database first. If the GHCR package is private, `docker login ghcr.io` on the server with a token that has `read:packages`.
+The image does not apply the database schema; run `bun run db:push` against the production database first (for a database from before multiple ledgers, run `bun run db:migrate:ledgers` before it). If the GHCR package is private, `docker login ghcr.io` on the server with a token that has `read:packages`.
 
 For more details, see the guide on [Deploying with Docker Compose](https://www.better-t-stack.dev/docs/guides/docker).
 
@@ -130,6 +137,7 @@ keuangan-alkautsar/
 - `bun run dev:web`: Start only the web application
 - `bun run check-types`: Check TypeScript types across all apps
 - `bun run db:push`: Push schema changes to database
+- `bun run db:migrate:ledgers`: Move a database from before multiple ledgers to the ledger schema (run before `db:push`)
 - `bun run db:generate`: Generate database client/types
 - `bun run db:migrate`: Run database migrations
 - `bun run db:studio`: Open database studio UI
@@ -161,6 +169,7 @@ The web app builds with Nitro's `vercel` preset whenever `VERCEL` is set, and wi
 5. Apply the schema to the production database from your machine, then create the first admin:
 
    ```bash
+   DATABASE_URL=<production-url> bun run db:migrate:ledgers # only for a database from before multiple ledgers
    DATABASE_URL=<production-url> bun run db:push
    DATABASE_URL=<production-url> ADMIN_EMAIL=… ADMIN_PASSWORD=… ADMIN_NAME=… bun run db:seed:admin
    ```

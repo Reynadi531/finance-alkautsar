@@ -6,7 +6,7 @@ export function Breadcrumbs({ items }: { items: readonly string[] }) {
     <nav aria-label="Breadcrumb">
       <ol className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
         {items.map((item, index) => (
-          <Fragment key={item}>
+          <Fragment key={index}>
             {index > 0 ? (
               <li aria-hidden className="text-ink-subtle">
                 /

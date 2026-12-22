@@ -15,6 +15,9 @@ export type LedgerTableRow = {
   effectiveDate: string;
   label: string;
   categoryName: string;
+  ledgerName: string;
+  paymentMethod: string | null;
+  recipient: string | null;
   amount: number;
   balance: number;
 };
@@ -36,7 +39,16 @@ const filteredSubtitle =
 const filteredEmptyMessage = "Tidak ada transaksi yang cocok dengan filter pada periode ini.";
 
 const cell = "px-3 py-[18px] text-xs leading-[19px] text-ink";
+/** Bookkeeping terms spelled out: a cash ledger debits money in and credits money out. */
+const breakdownLabels = { income: "Debit (masuk)", expense: "Kredit (keluar)" };
+const cashFlowLabels = { income: "Pemasukan", expense: "Pengeluaran" };
+
 const dash = <span aria-label="tidak ada">—</span>;
+
+/** "MSK-2026-0040 · Tunai · Hamba Allah", leaving out what was not recorded. */
+function rowDetails(row: LedgerTableRow) {
+  return [row.ref, row.paymentMethod, row.recipient].filter(Boolean).join(" · ");
+}
 
 function Amount({
   kind,
@@ -90,7 +102,7 @@ function BalanceRow({
 }
 
 /** Mobile stand-in for a table row: label/value pairs in a small card. */
-function EntryCard({
+export function EntryCard({
   title,
   lines,
   tinted,
@@ -129,8 +141,11 @@ function EntryCard({
  * balances computed server-side over the whole period, and the closing row on the last page.
  */
 export function LedgerTable({
+  title = "Rincian arus kas",
+  breakdown = false,
   kind,
   filtered = false,
+  showLedgerNames,
   from,
   to,
   rows,
@@ -144,9 +159,14 @@ export function LedgerTable({
   shownExpense,
   onPageChange,
 }: {
+  title?: string;
+  /** Shows amounts as debit/credit, and each row's reference, method and recipient. */
+  breakdown?: boolean;
   kind: ReportKind;
   /** Search or detailed filter hides rows; balances still follow the whole ledger. */
   filtered?: boolean;
+  /** Several ledgers are combined, so each row names its own. */
+  showLedgerNames: boolean;
   from: string;
   to: string;
   rows: readonly LedgerTableRow[];
@@ -162,6 +182,7 @@ export function LedgerTable({
 }) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const isLastPage = page >= pageCount;
+  const labels = breakdown ? breakdownLabels : cashFlowLabels;
 
   const openingDate = page === 1 ? formatTableDate(from) : null;
 
@@ -169,7 +190,7 @@ export function LedgerTable({
     <Panel aria-labelledby="ledger-title" className="gap-5 p-6">
       <PanelHeader
         titleId="ledger-title"
-        title="Rincian arus kas"
+        title={title}
         description={filtered ? filteredSubtitle : subtitles[kind]}
         action={<p className="shrink-0 pt-1.5 text-[11px] text-ink-muted">{total} transaksi</p>}
       />
@@ -180,9 +201,11 @@ export function LedgerTable({
             <tr>
               <Th className="w-[14%] py-[18px] leading-4 font-semibold">Tanggal</Th>
               <Th className="w-[24%] py-[18px] leading-4 font-semibold">Keterangan</Th>
-              <Th className="w-[15%] py-[18px] leading-4 font-semibold">Kategori</Th>
-              <Th className="w-[15%] py-[18px] leading-4 font-semibold">Pemasukan</Th>
-              <Th className="w-[16%] py-[18px] leading-4 font-semibold">Pengeluaran</Th>
+              <Th className="w-[15%] py-[18px] leading-4 font-semibold">
+                {showLedgerNames ? "Kategori / buku kas" : "Kategori"}
+              </Th>
+              <Th className="w-[15%] py-[18px] leading-4 font-semibold">{labels.income}</Th>
+              <Th className="w-[16%] py-[18px] leading-4 font-semibold">{labels.expense}</Th>
               <Th className="w-[16%] py-[18px] leading-4 font-semibold">Saldo</Th>
             </tr>
           </thead>
@@ -211,9 +234,18 @@ export function LedgerTable({
                 </Td>
                 <Td className={cell}>
                   <span className="block">{row.label}</span>
-                  <span className="sr-only">Nomor referensi {row.ref}</span>
+                  {breakdown ? (
+                    <span className="block text-[11px] text-ink-muted">{rowDetails(row)}</span>
+                  ) : (
+                    <span className="sr-only">Nomor referensi {row.ref}</span>
+                  )}
                 </Td>
-                <Td className={cell}>{row.categoryName}</Td>
+                <Td className={cell}>
+                  <span className="block">{row.categoryName}</span>
+                  {showLedgerNames ? (
+                    <span className="block text-[11px] text-ink-muted">{row.ledgerName}</span>
+                  ) : null}
+                </Td>
                 <Td className={cell}>
                   {row.kind === "income" ? <Amount kind="income" amount={row.amount} /> : dash}
                 </Td>
@@ -264,8 +296,8 @@ export function LedgerTable({
           }
           lines={[
             { label: "Kategori", value: dash },
-            { label: "Pemasukan", value: dash, className: "text-income" },
-            { label: "Pengeluaran", value: dash, className: "text-expense" },
+            { label: labels.income, value: dash, className: "text-income" },
+            { label: labels.expense, value: dash, className: "text-expense" },
             { label: "Saldo", value: formatRupiah(page === 1 ? openingBalance : carriedBalance) },
           ]}
         />
@@ -275,18 +307,25 @@ export function LedgerTable({
             title={
               <>
                 {formatTableDate(row.effectiveDate)} · {row.label}
-                <span className="sr-only"> Nomor referensi {row.ref}</span>
+                {breakdown ? (
+                  <span className="block pt-1 text-[11px] font-normal text-ink-muted">
+                    {rowDetails(row)}
+                  </span>
+                ) : (
+                  <span className="sr-only"> Nomor referensi {row.ref}</span>
+                )}
               </>
             }
             lines={[
               { label: "Kategori", value: row.categoryName },
+              ...(showLedgerNames ? [{ label: "Buku kas", value: row.ledgerName }] : []),
               row.kind === "income"
                 ? {
-                    label: "Pemasukan",
+                    label: labels.income,
                     value: <Amount kind="income" amount={row.amount} />,
                   }
                 : {
-                    label: "Pengeluaran",
+                    label: labels.expense,
                     value: <Amount kind="expense" amount={row.amount} />,
                   },
               { label: "Saldo", value: formatRupiah(row.balance) },
@@ -307,7 +346,7 @@ export function LedgerTable({
                 ? []
                 : [
                     {
-                      label: "Pemasukan",
+                      label: labels.income,
                       value: <Amount kind="income" amount={shownIncome} />,
                     },
                   ]),
@@ -315,7 +354,7 @@ export function LedgerTable({
                 ? []
                 : [
                     {
-                      label: "Pengeluaran",
+                      label: labels.expense,
                       value: <Amount kind="expense" amount={shownExpense} />,
                     },
                   ]),

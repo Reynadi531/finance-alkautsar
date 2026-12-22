@@ -1,7 +1,21 @@
 import { user } from "@keuangan-alkautsar/db/schema/auth";
-import { auditLog } from "@keuangan-alkautsar/db/schema/finance";
+import { auditLog, ledgerTransaction } from "@keuangan-alkautsar/db/schema/finance";
 import { createServerFn } from "@tanstack/react-start";
-import { and, asc, count, desc, eq, gte, ilike, isNull, max, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  max,
+  ne,
+  or,
+  type SQL,
+} from "drizzle-orm";
 
 import {
   CHANGE_LOG_PAGE_SIZE,
@@ -21,6 +35,7 @@ import {
 import { formatTimestamp } from "@/lib/date-range";
 import { authMiddleware } from "@/middleware/auth";
 import { financeStaff, requireRole } from "@/server/authz";
+import { accessibleLedgers, hasAllLedgers, type LedgerUser } from "@/server/ledgers";
 import { db } from "@/services";
 
 const filtersSchema = changeLogSearchSchema.omit({ page: true });
@@ -55,6 +70,29 @@ function filterConditions(filters: ChangeLogFilters) {
   return and(...conditions);
 }
 
+/**
+ * Entries a treasurer limited to some ledgers may read: transactions and ledgers they can
+ * open, and only their own report exports. Undefined means no limit.
+ */
+async function visibleEntries(actor: LedgerUser): Promise<SQL | undefined> {
+  if (hasAllLedgers(actor)) return undefined;
+  const ledgerIds = (await accessibleLedgers(actor)).map((row) => row.id);
+  return and(
+    or(
+      ne(auditLog.entity, "transaction"),
+      inArray(
+        auditLog.entityId,
+        db
+          .select({ id: ledgerTransaction.id })
+          .from(ledgerTransaction)
+          .where(inArray(ledgerTransaction.ledgerId, ledgerIds)),
+      ),
+    ),
+    or(ne(auditLog.entity, "ledger"), inArray(auditLog.entityId, ledgerIds)),
+    or(ne(auditLog.entity, "report"), eq(auditLog.actorId, actor.id)),
+  );
+}
+
 const rowColumns = {
   id: auditLog.id,
   action: auditLog.action,
@@ -80,8 +118,8 @@ export const getChangeLog = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(changeLogSearchSchema)
   .handler(async ({ context, data }) => {
-    requireRole(context.session, financeStaff);
-    const where = filterConditions(data);
+    const visible = await visibleEntries(requireRole(context.session, financeStaff));
+    const where = and(visible, filterConditions(data));
     const thirtyDays = periodStart("30d");
     const today = periodStart("today");
 
@@ -102,19 +140,24 @@ export const getChangeLog = createServerFn({ method: "GET" })
       db
         .select({ entity: auditLog.entity, total: count() })
         .from(auditLog)
-        .where(thirtyDays ? gte(auditLog.createdAt, thirtyDays) : undefined)
+        .where(and(visible, thirtyDays ? gte(auditLog.createdAt, thirtyDays) : undefined))
         .groupBy(auditLog.entity),
       db
         .select({ total: count(), last: max(auditLog.createdAt) })
         .from(auditLog)
-        .where(today ? gte(auditLog.createdAt, today) : undefined),
-      db.select({ id: auditLog.id }).from(auditLog).limit(1),
+        .where(and(visible, today ? gte(auditLog.createdAt, today) : undefined)),
+      db.select({ id: auditLog.id }).from(auditLog).where(visible).limit(1),
       db
         .selectDistinct({ id: user.id, name: user.name })
         .from(auditLog)
         .innerJoin(user, eq(user.id, auditLog.actorId))
+        .where(visible)
         .orderBy(asc(user.name)),
-      db.select({ id: auditLog.id }).from(auditLog).where(isNull(auditLog.actorId)).limit(1),
+      db
+        .select({ id: auditLog.id })
+        .from(auditLog)
+        .where(and(visible, isNull(auditLog.actorId)))
+        .limit(1),
     ]);
 
     const totalRecent = recent.reduce((sum, row) => sum + row.total, 0);
@@ -156,12 +199,12 @@ export const exportChangeLog = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(filtersSchema)
   .handler(async ({ context, data }) => {
-    requireRole(context.session, financeStaff);
+    const visible = await visibleEntries(requireRole(context.session, financeStaff));
     const rows = await db
       .select(rowColumns)
       .from(auditLog)
       .leftJoin(user, eq(user.id, auditLog.actorId))
-      .where(filterConditions(data))
+      .where(and(visible, filterConditions(data)))
       .orderBy(desc(auditLog.createdAt), desc(auditLog.id))
       .limit(EXPORT_LIMIT);
 

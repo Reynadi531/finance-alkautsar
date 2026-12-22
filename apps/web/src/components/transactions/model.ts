@@ -5,9 +5,10 @@ import {
   detailFiltersSchema,
   emptyDetailFilters,
 } from "@/lib/ledger-filters";
+import { ledgerIdSchema } from "@/lib/ledgers";
 import { pageParam } from "@/lib/pagination";
 
-import { MAX_AMOUNT, paymentMethods, transactionScales, type PaymentMethod } from "./constants";
+import { MAX_AMOUNT, paymentMethods, type PaymentMethod } from "./constants";
 
 /**
  * Shared rules and copy for the income (S02) and expense (S03) screens. Imported by both
@@ -18,14 +19,7 @@ export type TransactionKind = "income" | "expense";
 
 export const TRANSACTION_PAGE_SIZE = 5;
 
-export {
-  MAX_AMOUNT,
-  paymentMethods,
-  transactionScaleLabels,
-  transactionScales,
-  type PaymentMethod,
-  type TransactionScale,
-} from "./constants";
+export { MAX_AMOUNT, paymentMethods, type PaymentMethod } from "./constants";
 
 /** Per-kind wording, routes and colours. Everything that differs between S02 and S03. */
 export const kindCopy = {
@@ -182,10 +176,10 @@ export const amountFieldSchema = z.string().superRefine((value, ctx) => {
 
 /** Form values as typed; the server re-validates the same rules. */
 export const transactionFormSchema = z.object({
+  ledgerId: z.string().min(1, "Pilih buku kas."),
   effectiveDate: z.iso.date("Pilih tanggal transaksi."),
   categoryId: z.string().min(1, "Pilih tipe transaksi."),
   amount: amountFieldSchema,
-  scale: z.enum(transactionScales, "Pilih skala transaksi."),
   paymentMethod: z.string(),
   recipient: z.string().max(120, "Penerima maksimal 120 karakter."),
   description: z.string().max(500, "Keterangan maksimal 500 karakter."),
@@ -213,6 +207,8 @@ export function proofTypeLabel(mimeType: string | null | undefined) {
 export const transactionKindSchema = z.enum(["income", "expense"]);
 
 export const transactionPageInputSchema = z.object({
+  /** Omitted: every ledger the user may open. */
+  ledger: ledgerIdSchema.optional(),
   kind: transactionKindSchema,
   month: monthParamSchema,
   q: z.string().max(100).default(""),
@@ -223,11 +219,11 @@ export const transactionPageInputSchema = z.object({
 /** Fields of the add/edit FormData after extraction; the server parses with this. */
 export const saveFieldsSchema = z.object({
   id: z.string().optional(),
+  ledgerId: z.string({ error: "Pilih buku kas." }).min(1, "Pilih buku kas."),
   kind: transactionKindSchema,
   effectiveDate: z.iso.date("Pilih tanggal transaksi."),
   categoryId: z.string().min(1, "Pilih tipe transaksi."),
   amount: amountFieldSchema,
-  scale: z.enum(transactionScales, "Pilih skala transaksi."),
   paymentMethod: z
     .string()
     .refine((value) => value === "" || isPaymentMethod(value), "Metode pembayaran tidak dikenal."),
@@ -239,6 +235,7 @@ export const saveFieldsSchema = z.object({
 export const MAX_IMPORT_CHARS = 5_000_000;
 
 export const importInputSchema = z.object({
+  ledgerId: ledgerIdSchema,
   kind: transactionKindSchema,
   fileName: z.string().max(255),
   text: z.string().max(MAX_IMPORT_CHARS, "Berkas terlalu besar."),

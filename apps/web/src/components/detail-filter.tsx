@@ -15,12 +15,9 @@ import {
   methodFilters,
   proofFilterLabels,
   proofFilters,
-  scaleFilterLabels,
-  scaleFilters,
   type DetailFilters,
   type MethodFilter,
   type ProofFilter,
-  type ScaleFilter,
 } from "@/lib/ledger-filters";
 
 export type FilterCategory = {
@@ -56,7 +53,6 @@ type Draft = {
   methods: MethodFilter[];
   min: string;
   max: string;
-  scale: ScaleFilter | undefined;
   proof: ProofFilter | undefined;
   from: string;
   to: string;
@@ -70,7 +66,6 @@ function toDraft(filters: DetailFilters): Draft {
     methods: filters.methods,
     min: amount(filters.min),
     max: amount(filters.max),
-    scale: filters.scale,
     proof: filters.proof,
     from: filters.from ?? "",
     to: filters.to ?? "",
@@ -83,7 +78,7 @@ function toggle<T>(list: readonly T[], item: T) {
 
 /**
  * "Filter" button with a popover for the detailed filter: transaction type, payment method,
- * scale, amount range, proof attachment and (optionally) a date range. Changes apply on "Terapkan".
+ * amount range, proof attachment and (optionally) a date range. Changes apply on "Terapkan".
  */
 export function DetailFilterButton({
   value,
@@ -135,7 +130,6 @@ export function DetailFilterButton({
       methods: draft.methods,
       min: min || undefined,
       max,
-      scale: draft.scale,
       proof: draft.proof,
       from: showDateRange ? draft.from || undefined : undefined,
       to: showDateRange ? draft.to || undefined : undefined,
@@ -307,30 +301,6 @@ export function DetailFilterButton({
                       />
                       {checked ? <Check className="size-3.5" aria-hidden /> : null}
                       {methodFilterLabels[method]}
-                    </label>
-                  );
-                })}
-              </div>
-            </Section>
-
-            <Section title="Skala transaksi">
-              <div className="flex flex-wrap gap-2">
-                {([undefined, ...scaleFilters] as const).map((scale) => {
-                  const checked = draft.scale === scale;
-                  return (
-                    <label
-                      key={scale ?? "all"}
-                      className={cn(chipClassName, checked ? chipOn : chipOff)}
-                    >
-                      <input
-                        type="radio"
-                        name={`${id}-scale`}
-                        checked={checked}
-                        onChange={() => setDraft({ ...draft, scale })}
-                        className="sr-only"
-                      />
-                      {checked ? <Check className="size-3.5" aria-hidden /> : null}
-                      {scale ? scaleFilterLabels[scale] : "Semua"}
                     </label>
                   );
                 })}

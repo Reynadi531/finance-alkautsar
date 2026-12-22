@@ -1,5 +1,4 @@
 import { roleLabels } from "@/components/app-shell/navigation";
-import { transactionScaleLabels } from "@/components/transactions/constants";
 import { formatLongDate } from "@/lib/date-range";
 import { formatRupiah } from "@/lib/money";
 import { transactionKindLabels } from "@/lib/references";
@@ -11,7 +10,14 @@ import type { BadgeTone } from "@/components/status-badge";
 export const auditActions = ["create", "update", "delete", "archive", "restore"] as const;
 export type AuditAction = (typeof auditActions)[number];
 
-export const auditEntities = ["transaction", "category", "user", "mosque", "report"] as const;
+export const auditEntities = [
+  "transaction",
+  "category",
+  "ledger",
+  "user",
+  "mosque",
+  "report",
+] as const;
 export type AuditEntity = (typeof auditEntities)[number];
 
 export const actionLabels: Record<AuditAction, string> = {
@@ -33,6 +39,7 @@ export const actionTones: Record<AuditAction, BadgeTone> = {
 export const entityLabels: Record<AuditEntity, string> = {
   transaction: "Transaksi",
   category: "Kategori",
+  ledger: "Buku kas",
   user: "Pengguna",
   mosque: "Pengaturan",
   report: "Laporan",
@@ -73,6 +80,8 @@ export function auditEntityTypeLabel(entity: AuditEntity, before: Snapshot, afte
       return `Transaksi${kindWord}`;
     case "category":
       return `Kategori${kindWord}`;
+    case "ledger":
+      return "Buku kas";
     case "user":
       return "Pengguna";
     case "mosque":
@@ -116,14 +125,10 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
   transaction: {
     amount: { label: "Nominal", format: (value) => formatRupiah(Number(value)), amount: true },
     effectiveDate: { label: "Tanggal", format: (value) => formatLongDate(String(value)) },
+    ledgerName: { label: "Buku kas", format: text },
     categoryName: { label: "Kategori", format: text },
     kind: { label: "Jenis", format: kindText },
     description: { label: "Keterangan", format: text },
-    scale: {
-      label: "Skala transaksi",
-      format: (value) =>
-        transactionScaleLabels[value as keyof typeof transactionScaleLabels] ?? String(value),
-    },
     paymentMethod: { label: "Metode pembayaran", format: text },
     recipient: { label: "Penerima", format: text },
     proofFileName: { label: "Bukti transaksi", format: text },
@@ -135,6 +140,11 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
     note: { label: "Catatan", format: text },
     archived: { label: "Status", format: yesNo("Diarsipkan", "Aktif") },
   },
+  ledger: {
+    name: { label: "Nama buku kas", format: text },
+    note: { label: "Keterangan", format: text },
+    archived: { label: "Status", format: yesNo("Diarsipkan", "Aktif") },
+  },
   user: {
     name: { label: "Nama", format: text },
     email: { label: "Email", format: text },
@@ -143,6 +153,7 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
       format: (value) => roleLabels[value as keyof typeof roleLabels] ?? "Tanpa peran",
     },
     active: { label: "Status", format: yesNo("Aktif", "Nonaktif") },
+    ledgerAccess: { label: "Akses buku kas", format: text },
   },
   mosque: {
     name: { label: "Nama masjid", format: text },
@@ -152,6 +163,7 @@ export const fieldLabels: Record<AuditEntity, Record<string, FieldSpec>> = {
     loginBackgroundFileName: { label: "Latar halaman masuk", format: text },
   },
   report: {
+    ledgerName: { label: "Buku kas", format: text },
     format: {
       label: "Format",
       format: (value) => (value === "xlsx" ? "Excel" : value === "pdf" ? "PDF" : String(value)),

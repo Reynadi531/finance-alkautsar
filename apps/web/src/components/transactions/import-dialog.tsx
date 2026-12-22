@@ -1,38 +1,54 @@
 import { CircleAlert, Download } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 
 import { ActionButton } from "@/components/action-button";
 import { AppDialog, AppDialogFooter } from "@/components/app-dialog";
+import { AppSelect } from "@/components/app-select";
 import { FileDropzone } from "@/components/file-dropzone";
+import { FormField } from "@/components/form-field";
 import { InfoNote } from "@/components/info-note";
 import { importTransactions } from "@/functions/transactions";
+import type { LedgerRef } from "@/lib/ledgers";
 
-import { kindCopy, paymentMethods, transactionScales, type TransactionKind } from "./model";
+import { kindCopy, paymentMethods, type TransactionKind } from "./model";
 
 // Browsers report CSV as text/csv, or as the Excel type on Windows.
 const csvAccept = ["text/csv", "application/vnd.ms-excel", "text/plain"] as const;
 const MAX_ERRORS_SHOWN = 20;
 
-/** Uploads a CSV of transactions of one kind; all rows are saved or none are. */
+/** Uploads a CSV of transactions of one kind into one ledger; all rows are saved or none are. */
 export function ImportDialog({
   kind,
+  ledgers,
+  activeLedgerId,
   open,
   onOpenChange,
   onImported,
 }: {
   kind: TransactionKind;
+  /** Ledgers the user may record in. The field is hidden when there is only one. */
+  ledgers: readonly LedgerRef[];
+  /** Preselected; undefined while several ledgers are combined. */
+  activeLedgerId: string | undefined;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImported: () => void;
 }) {
   const copy = kindCopy[kind];
+  const ledgerFieldId = useId();
+  const [pickedLedgerId, setPickedLedgerId] = useState<string>();
   const [file, setFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState<{ line: number; message: string }[]>([]);
   const [formError, setFormError] = useState<string>();
 
+  const ledger =
+    ledgers.find((item) => item.id === (pickedLedgerId ?? activeLedgerId)) ??
+    (ledgers.length === 1 ? ledgers[0] : undefined);
+
   function reset() {
+    setPickedLedgerId(undefined);
     setFile(null);
     setErrors([]);
     setFormError(undefined);
@@ -41,6 +57,10 @@ export function ImportDialog({
   async function submit() {
     setErrors([]);
     setFormError(undefined);
+    if (!ledger) {
+      setFormError("Pilih buku kas terlebih dahulu.");
+      return;
+    }
     if (!file) {
       setFormError("Pilih berkas CSV terlebih dahulu.");
       return;
@@ -48,13 +68,13 @@ export function ImportDialog({
     setPending(true);
     try {
       const result = await importTransactions({
-        data: { kind, fileName: file.name, text: await file.text() },
+        data: { ledgerId: ledger.id, kind, fileName: file.name, text: await file.text() },
       });
       if (!result.ok) {
         setErrors(result.errors);
         return;
       }
-      toast.success(`${result.count} transaksi ${copy.noun} berhasil diimpor.`);
+      toast.success(`${result.count} transaksi ${copy.noun} berhasil diimpor ke ${ledger.name}.`);
       reset();
       onImported();
     } catch (error) {
@@ -92,8 +112,7 @@ export function ImportDialog({
         <InfoNote>
           <p>
             Kolom: <strong>tanggal</strong> (YYYY-MM-DD atau DD/MM/YYYY), <strong>kode_tipe</strong>{" "}
-            atau nama tipe, <strong>jumlah</strong>, <strong>skala</strong> (
-            {transactionScales.join("/")}, opsional, bawaan kecil), <strong>metode</strong> (
+            atau nama tipe, <strong>jumlah</strong>, <strong>metode</strong> (
             {paymentMethods.join("/")}, opsional)
             {kind === "expense" ? (
               <>
@@ -111,6 +130,21 @@ export function ImportDialog({
             Unduh templat CSV
           </a>
         </InfoNote>
+
+        {ledgers.length > 1 ? (
+          <FormField id={ledgerFieldId} label="Buku kas" required>
+            <AppSelect
+              id={ledgerFieldId}
+              value={ledger?.id ?? null}
+              onValueChange={(value) => {
+                setPickedLedgerId(value);
+                setFormError(undefined);
+              }}
+              options={ledgers.map((item) => ({ value: item.id, label: item.name }))}
+              placeholder="Pilih buku kas"
+            />
+          </FormField>
+        ) : null}
 
         <FileDropzone
           accept={csvAccept}

@@ -1,12 +1,19 @@
 import z from "zod";
 
-import { endOfMonth, formatRange, startOfMonth, type DateRange } from "@/lib/date-range";
+import {
+  currentMonthRange,
+  endOfMonth,
+  formatRange,
+  startOfMonth,
+  type DateRange,
+} from "@/lib/date-range";
 import {
   detailFiltersSchema,
   emptyDetailFilters,
   hasDetailFilters,
   type DetailFilters,
 } from "@/lib/ledger-filters";
+import { ledgerIdSchema } from "@/lib/ledgers";
 
 /** Client-safe pieces of the S06 cash report shared by the screen, server, and export route. */
 
@@ -22,15 +29,30 @@ export const reportKindLabels: Record<ReportKind, string> = {
 export const reportFormats = ["xlsx", "pdf"] as const;
 export type ReportFormat = (typeof reportFormats)[number];
 
+/** `detail` lists transactions; `consolidated` compares every ledger and their total. */
+export const reportTypes = ["detail", "consolidated"] as const;
+export type ReportType = (typeof reportTypes)[number];
+
 export const invalidRangeMessage = "Tanggal akhir tidak boleh sebelum tanggal mulai.";
+
+/** The report period from the URL, or the current month; a reversed range is rejected (flagged). */
+export function resolveReportRange(search: Partial<DateRange>): DateRange & { rejected: boolean } {
+  if (search.from && search.to) {
+    if (search.from <= search.to) return { from: search.from, to: search.to, rejected: false };
+    return { ...currentMonthRange(), rejected: true };
+  }
+  return { ...currentMonthRange(), rejected: false };
+}
 
 /** The detailed filter without its date range: the report period already is one. */
 export const reportFiltersSchema = detailFiltersSchema.omit({ from: true, to: true });
 export type ReportFilters = Omit<DetailFilters, "from" | "to">;
 
-/** Inclusive date range, kind filter, free-text search and detailed filter. */
+/** Ledger, inclusive date range, kind filter, free-text search and detailed filter. */
 export const reportQuerySchema = z
   .object({
+    /** Omitted: every ledger the user may open. */
+    ledger: ledgerIdSchema.optional(),
     from: z.iso.date({ error: "Tanggal mulai tidak valid." }),
     to: z.iso.date({ error: "Tanggal akhir tidak valid." }),
     kind: z.enum(reportKinds, { error: "Cakupan data tidak valid." }).default("all"),
@@ -39,7 +61,12 @@ export const reportQuerySchema = z
   })
   .refine((query) => query.from <= query.to, { message: invalidRangeMessage, path: ["to"] });
 
-export type ReportQuery = DateRange & { kind: ReportKind; q: string; filters: ReportFilters };
+export type ReportQuery = DateRange & {
+  ledger?: string;
+  kind: ReportKind;
+  q: string;
+  filters: ReportFilters;
+};
 
 /** True when search or the detailed filter hides rows (beyond the kind filter). */
 export function isReportFiltered(query: Pick<ReportQuery, "q" | "filters">) {
@@ -65,23 +92,46 @@ function isFullMonth({ from, to }: DateRange) {
   return from === startOfMonth(from) && to === endOfMonth(from);
 }
 
-/** "Laporan-Kas-Al-Kautsar-Okt-2026.xlsx", or with ISO dates for a custom range. */
-export function reportFileName(mosqueName: string, query: ReportQuery, format: ReportFormat) {
-  const mosque =
-    mosqueName
-      .replace(/^masjid\s+/i, "")
-      .normalize("NFKD")
-      .replace(/[^\w\s-]/g, "")
-      .trim()
-      .replace(/[\s_]+/g, "-") || "Masjid";
-  const period = isFullMonth(query)
-    ? `${monthShort[Number(query.from.slice(5, 7)) - 1]}-${query.from.slice(0, 4)}`
-    : query.from === query.to
-      ? query.from
-      : `${query.from}-sd-${query.to}`;
+function fileNamePart(value: string) {
+  return value
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/[\s_]+/g, "-");
+}
+
+function mosqueFileNamePart(mosqueName: string) {
+  return fileNamePart(mosqueName.replace(/^masjid\s+/i, "")) || "Masjid";
+}
+
+function periodFileNamePart(range: DateRange) {
+  if (isFullMonth(range)) {
+    return `${monthShort[Number(range.from.slice(5, 7)) - 1]}-${range.from.slice(0, 4)}`;
+  }
+  return range.from === range.to ? range.from : `${range.from}-sd-${range.to}`;
+}
+
+/** "Laporan-Konsolidasi-Al-Kautsar-Okt-2026.xlsx". */
+export function consolidatedFileName(mosqueName: string, range: DateRange, format: ReportFormat) {
+  return `Laporan-Konsolidasi-${mosqueFileNamePart(mosqueName)}-${periodFileNamePart(range)}.${format}`;
+}
+
+/**
+ * "Laporan-Kas-Zakat-Al-Kautsar-Okt-2026.xlsx", or with ISO dates for a custom range.
+ * `ledgerName` is omitted when the report combines several ledgers.
+ */
+export function reportFileName(
+  mosqueName: string,
+  ledgerName: string | undefined,
+  query: ReportQuery,
+  format: ReportFormat,
+) {
+  // "Kas Zakat" → "Zakat": the prefix already says "Kas".
+  const ledger = ledgerName ? fileNamePart(ledgerName.replace(/^kas\s+/i, "")) : "";
+  const subject = ["Laporan-Kas", ledger, mosqueFileNamePart(mosqueName)].filter(Boolean).join("-");
   const scope = query.kind === "all" ? "" : `-${reportKindLabels[query.kind]}`;
   const filtered = isReportFiltered(query) ? "-Terfilter" : "";
-  return `Laporan-Kas-${mosque}-${period}${scope}${filtered}.${format}`;
+  return `${subject}-${periodFileNamePart(query)}${scope}${filtered}.${format}`;
 }
 
 /** "Masjid Al-Kautsar · 1–31 Oktober 2026". */

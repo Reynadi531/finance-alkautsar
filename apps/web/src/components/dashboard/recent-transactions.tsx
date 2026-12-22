@@ -12,6 +12,7 @@ export type RecentTransaction = {
   amount: number;
   description: string | null;
   categoryName: string;
+  ledgerName: string;
 };
 
 const kindLabels = { income: "Pemasukan", expense: "Pengeluaran" } as const;
@@ -19,10 +20,13 @@ const kindLabels = { income: "Pemasukan", expense: "Pengeluaran" } as const;
 export function RecentTransactions({
   transactions,
   showReportLink,
+  showLedgerNames,
 }: {
   transactions: RecentTransaction[];
   /** The full list lives in the cash report, which viewers cannot open. */
   showReportLink: boolean;
+  /** Several ledgers are combined, so each row names its own. */
+  showLedgerNames: boolean;
 }) {
   return (
     <Panel aria-labelledby="recent-title" className="gap-5">
@@ -66,6 +70,12 @@ export function RecentTransactions({
                 </span>
                 <span aria-hidden>·</span>
                 <span>{kindLabels[transaction.kind]}</span>
+                {showLedgerNames ? (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span className="text-ink-muted">{transaction.ledgerName}</span>
+                  </>
+                ) : null}
               </p>
               <SignedAmount kind={transaction.kind} amount={transaction.amount} />
             </li>

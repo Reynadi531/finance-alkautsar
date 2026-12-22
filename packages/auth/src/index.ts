@@ -22,6 +22,7 @@ export function createAuth(env: AuthConfig, database: Database) {
       additionalFields: {
         // Assigned by an administrator, never by the user at sign-up.
         role: { type: ["admin", "treasurer", "viewer"], required: false, input: false },
+        allLedgers: { type: "boolean", required: false, input: false, defaultValue: true },
         deactivatedAt: { type: "date", required: false, input: false },
       },
     },

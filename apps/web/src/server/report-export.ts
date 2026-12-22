@@ -19,6 +19,9 @@ function describe(report: CashReport, options: ExportOptions) {
   const showExpense = query.kind !== "income";
   return {
     title: "Laporan Kas",
+    ledger: report.ledgerLabel,
+    /** Rows name their ledger when the report combines several. */
+    showLedgers: report.ledgerName === undefined,
     period: `${formatRange(query)} (${query.from} s.d. ${query.to})`,
     scope: reportKindLabels[query.kind],
     filter: report.filterSummary,
@@ -74,11 +77,11 @@ function describe(report: CashReport, options: ExportOptions) {
   };
 }
 
-function isoToUtcDate(iso: string) {
+export function isoToUtcDate(iso: string) {
   return new Date(`${iso}T00:00:00Z`);
 }
 
-const rupiahFormat = '"Rp "#,##0;"−Rp "#,##0';
+export const rupiahFormat = '"Rp "#,##0;"−Rp "#,##0';
 
 async function renderXlsx(report: CashReport, options: ExportOptions) {
   const { default: ExcelJS } = await import("exceljs");
@@ -97,19 +100,22 @@ async function renderXlsx(report: CashReport, options: ExportOptions) {
       fitToHeight: 0,
     },
   });
+  const ledgerColumn = info.showLedgers ? 1 : 0;
   sheet.columns = [
     { key: "date", width: 14 },
     { key: "ref", width: 16 },
     { key: "label", width: 40 },
     { key: "category", width: 22 },
+    ...(info.showLedgers ? [{ key: "ledger", width: 22 }] : []),
     { key: "income", width: 18 },
     { key: "expense", width: 18 },
     ...(options.running ? [{ key: "balance", width: 18 }] : []),
   ];
-  const lastColumn = options.running ? 7 : 6;
+  const lastColumn = (options.running ? 7 : 6) + ledgerColumn;
 
   sheet.addRow([info.title]).font = { bold: true, size: 16 };
   sheet.addRow([report.mosqueName]).font = { bold: true, size: 12 };
+  sheet.addRow([`Buku kas: ${info.ledger}`]);
   sheet.addRow([`Periode: ${info.period}`]);
   sheet.addRow([`Cakupan data: ${info.scope}`]);
   if (info.filter) sheet.addRow([`Filter: ${info.filter}`]);
@@ -132,6 +138,7 @@ async function renderXlsx(report: CashReport, options: ExportOptions) {
     "No. Referensi",
     "Keterangan",
     "Kategori",
+    ...(info.showLedgers ? ["Buku kas"] : []),
     "Pemasukan",
     "Pengeluaran",
     ...(options.running ? ["Saldo"] : []),
@@ -147,6 +154,7 @@ async function renderXlsx(report: CashReport, options: ExportOptions) {
     ref?: string;
     label: string;
     category?: string;
+    ledger?: string;
     income?: number | null;
     expense?: number | null;
     balance?: number;
@@ -157,6 +165,7 @@ async function renderXlsx(report: CashReport, options: ExportOptions) {
       ref: values.ref ?? "",
       label: values.label,
       category: values.category ?? "",
+      ...(info.showLedgers ? { ledger: values.ledger ?? "" } : {}),
       income: values.income ?? null,
       expense: values.expense ?? null,
       ...(options.running ? { balance: values.balance ?? null } : {}),
@@ -183,6 +192,7 @@ async function renderXlsx(report: CashReport, options: ExportOptions) {
       ref: row.ref,
       label: row.label,
       category: row.categoryName,
+      ledger: row.ledgerName,
       income: row.kind === "income" ? row.amount : null,
       expense: row.kind === "expense" ? row.amount : null,
       balance: row.balance,
@@ -219,11 +229,25 @@ async function renderXlsx(report: CashReport, options: ExportOptions) {
 }
 
 // Standard PDF fonts only cover WinAnsi; swap the Unicode minus for a hyphen.
-function pdfRupiah(amount: number) {
+export function pdfRupiah(amount: number) {
   return formatRupiah(amount).replace("−", "-");
 }
 
-async function renderPdf(report: CashReport, options: ExportOptions) {
+export const pdfMuted = "#69766F";
+
+/** Page and type styles shared by every PDF report. */
+export const pdfBase = {
+  pageSize: "A4",
+  pageMargins: [36, 40, 36, 48],
+  defaultStyle: { font: "Helvetica", fontSize: 8.5, color: "#17241D" },
+  styles: {
+    eyebrow: { fontSize: 8, bold: true, color: pdfMuted, characterSpacing: 0.5 },
+    title: { fontSize: 16, bold: true, margin: [0, 2, 0, 0] },
+    th: { fontSize: 7, bold: true, color: "#63736D" },
+  },
+} satisfies Partial<TDocumentDefinitions>;
+
+export async function loadPdfmake() {
   const { default: pdfmake } = (await import("pdfmake")) as unknown as {
     default: typeof import("pdfmake");
   };
@@ -237,9 +261,13 @@ async function renderPdf(report: CashReport, options: ExportOptions) {
   });
   // Never fetch remote resources or read local files while rendering.
   pdfmake.setUrlAccessPolicy(() => false);
+  return pdfmake;
+}
 
+async function renderPdf(report: CashReport, options: ExportOptions) {
+  const pdfmake = await loadPdfmake();
   const info = describe(report, options);
-  const muted = "#69766F";
+  const muted = pdfMuted;
   const amountCell = (text: string, color?: string, bold?: boolean): TableCell => ({
     text,
     alignment: "right",
@@ -278,7 +306,9 @@ async function renderPdf(report: CashReport, options: ExportOptions) {
       { text: formatTableDate(row.effectiveDate), noWrap: true },
       { text: row.ref, color: muted, noWrap: true },
       row.label,
-      row.categoryName,
+      info.showLedgers
+        ? { stack: [row.categoryName, { text: row.ledgerName, fontSize: 7.5, color: muted }] }
+        : row.categoryName,
       row.kind === "income" ? amountCell(`+ ${pdfRupiah(row.amount)}`, "#16704F") : empty,
       row.kind === "expense" ? amountCell(`- ${pdfRupiah(row.amount)}`, "#B44D48") : empty,
       ...(options.running ? [amountCell(pdfRupiah(row.balance), undefined, true)] : []),
@@ -310,7 +340,8 @@ async function renderPdf(report: CashReport, options: ExportOptions) {
   const content: Content[] = [
     { text: info.title.toUpperCase(), style: "eyebrow" },
     { text: report.mosqueName, style: "title" },
-    { text: `Periode: ${info.period}`, margin: [0, 6, 0, 0] },
+    { text: `Buku kas: ${info.ledger}`, margin: [0, 6, 0, 0] },
+    { text: `Periode: ${info.period}`, margin: [0, 2, 0, 0] },
     { text: `Cakupan data: ${info.scope}`, margin: [0, 2, 0, 0] },
     ...(info.filter ? [{ text: `Filter: ${info.filter}`, margin: [0, 2, 0, 0] } as Content] : []),
     { text: `Diekspor: ${info.exported}`, color: muted, fontSize: 8, margin: [0, 2, 0, 14] },
@@ -365,15 +396,8 @@ async function renderPdf(report: CashReport, options: ExportOptions) {
   ];
 
   const definition: TDocumentDefinitions = {
-    pageSize: "A4",
-    pageMargins: [36, 40, 36, 48],
+    ...pdfBase,
     info: { title: `${info.title} ${report.mosqueName} ${formatRange(report.query)}` },
-    defaultStyle: { font: "Helvetica", fontSize: 8.5, color: "#17241D" },
-    styles: {
-      eyebrow: { fontSize: 8, bold: true, color: muted, characterSpacing: 0.5 },
-      title: { fontSize: 16, bold: true, margin: [0, 2, 0, 0] },
-      th: { fontSize: 7, bold: true, color: "#63736D" },
-    },
     footer: (currentPage, pageCount) => ({
       columns: [
         { text: `${report.mosqueName} · ${formatRange(report.query)}`, color: muted },

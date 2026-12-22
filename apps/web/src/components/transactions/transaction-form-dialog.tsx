@@ -20,27 +20,20 @@ import {
   type TransactionPageData,
 } from "@/functions/transactions";
 import { todayIso } from "@/lib/date-range";
+import type { LedgerRef } from "@/lib/ledgers";
 
 import {
   formatAmountInput,
   kindCopy,
   paymentMethods,
   transactionFormSchema,
-  transactionScaleLabels,
-  transactionScales,
   type TransactionFormValues,
   type TransactionKind,
-  type TransactionScale,
 } from "./model";
 import type { TransactionListRow } from "./transaction-table";
 
 const proofAccept = ["image/jpeg", "image/png", "application/pdf"] as const;
 const methodOptions = paymentMethods.map((method) => ({ value: method, label: method }));
-const scaleOptions = transactionScales.map((scale) => ({
-  value: scale,
-  label: transactionScaleLabels[scale],
-}));
-
 type Category = TransactionPageData["categories"][number];
 
 function focusFirstInvalid(form: HTMLFormElement | null) {
@@ -55,6 +48,8 @@ export function TransactionFormDialog({
   open,
   onOpenChange,
   row,
+  ledgers,
+  activeLedgerId,
   categories,
   mosqueName,
   onSaved,
@@ -64,6 +59,10 @@ export function TransactionFormDialog({
   onOpenChange: (open: boolean) => void;
   /** Record being edited; null adds a new one. */
   row: TransactionListRow | null;
+  /** Ledgers the user may record in. The field is hidden when there is only one. */
+  ledgers: readonly LedgerRef[];
+  /** Preselected for new transactions; undefined while several ledgers are combined. */
+  activeLedgerId: string | undefined;
   categories: readonly Category[];
   mosqueName: string;
   onSaved: () => void;
@@ -86,10 +85,10 @@ export function TransactionFormDialog({
 
   const form = useForm({
     defaultValues: {
+      ledgerId: row?.ledgerId ?? activeLedgerId ?? (ledgers.length === 1 ? ledgers[0].id : ""),
       effectiveDate: row?.effectiveDate ?? todayIso(),
       categoryId: row?.categoryId ?? "",
       amount: row ? formatAmountInput(String(row.amount)) : "",
-      scale: row?.scale ?? "kecil",
       paymentMethod: row?.paymentMethod ?? "",
       recipient: row?.recipient ?? "",
       description: row?.description ?? "",
@@ -174,7 +173,31 @@ export function TransactionFormDialog({
           </div>
         ) : null}
 
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:[&>:last-child:nth-child(odd)]:col-span-2">
+          {ledgers.length > 1 || serverErrors.ledgerId ? (
+            <form.Field name="ledgerId">
+              {(field) => {
+                const id = `${formId}-ledger`;
+                const error = firstError(field.state.meta.errors) ?? serverErrors.ledgerId;
+                return (
+                  <FormField id={id} label="Buku kas" required error={error}>
+                    <AppSelect
+                      id={id}
+                      value={field.state.value || null}
+                      onValueChange={(value) => {
+                        setServerErrors(({ ledgerId: _ledgerId, ...rest }) => rest);
+                        field.handleChange(value);
+                      }}
+                      options={ledgers.map((ledger) => ({ value: ledger.id, label: ledger.name }))}
+                      placeholder="Pilih buku kas"
+                      {...invalidProps(id, error)}
+                    />
+                  </FormField>
+                );
+              }}
+            </form.Field>
+          ) : null}
+
           <form.Field name="effectiveDate">
             {(field) => {
               const id = `${formId}-date`;
@@ -239,25 +262,6 @@ export function TransactionFormDialog({
                     onChange={(event) => field.handleChange(formatAmountInput(event.target.value))}
                     onBlur={field.handleBlur}
                     className={fieldControlClassName}
-                    {...invalidProps(id, error)}
-                  />
-                </FormField>
-              );
-            }}
-          </form.Field>
-
-          <form.Field name="scale">
-            {(field) => {
-              const id = `${formId}-scale`;
-              const error = firstError(field.state.meta.errors) ?? serverErrors.scale;
-              return (
-                <FormField id={id} label="Skala transaksi" required error={error}>
-                  <AppSelect
-                    id={id}
-                    value={field.state.value}
-                    onValueChange={(value) => field.handleChange(value as TransactionScale)}
-                    options={scaleOptions}
-                    placeholder="Pilih skala"
                     {...invalidProps(id, error)}
                   />
                 </FormField>

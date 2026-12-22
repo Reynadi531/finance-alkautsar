@@ -4,6 +4,8 @@ import z from "zod";
 import { reportQuerySchema } from "@/components/report/report-query";
 import { authMiddleware } from "@/middleware/auth";
 import { financeStaff, requireRole } from "@/server/authz";
+import { buildConsolidatedReport } from "@/server/consolidated-report";
+import { accessibleLedgers, hasAllLedgers, resolveLedgerScope } from "@/server/ledgers";
 import { buildCashReport, countReportRows, filterCategories, ledgerMeta } from "@/server/report";
 
 /** Ledger rows per page on the S06 screen (opening/carried balance rows come on top). */
@@ -16,11 +18,12 @@ export const getCashReport = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(reportQuerySchema.and(z.object({ page: z.number().int().min(1).default(1) })))
   .handler(async ({ context, data }) => {
-    requireRole(context.session, financeStaff);
+    const actor = requireRole(context.session, financeStaff);
     const { page: requestedPage, ...query } = data;
+    const scope = await resolveLedgerScope(actor, query.ledger);
     const [report, meta, categories] = await Promise.all([
-      buildCashReport(query),
-      ledgerMeta(),
+      buildCashReport(query, scope),
+      ledgerMeta(scope),
       filterCategories(),
     ]);
 
@@ -35,6 +38,7 @@ export const getCashReport = createServerFn({ method: "GET" })
     return {
       mosqueName: report.mosqueName,
       query: report.query,
+      ledgerLabel: report.ledgerLabel,
       openingBalance: report.openingBalance,
       income: report.income,
       expense: report.expense,
@@ -54,11 +58,37 @@ export const getCashReport = createServerFn({ method: "GET" })
     };
   });
 
+/**
+ * Summary of the consolidated statement. Each ledger's own page reads `getCashReport`. Null
+ * without access to all ledgers.
+ */
+export const getConsolidatedReport = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator(z.object({ from: z.iso.date(), to: z.iso.date() }))
+  .handler(async ({ context, data }) => {
+    const actor = requireRole(context.session, financeStaff);
+    if (!hasAllLedgers(actor)) return null;
+    const [report, meta] = await Promise.all([
+      accessibleLedgers(actor).then((ledgers) => buildConsolidatedReport(data, ledgers)),
+      resolveLedgerScope(actor, undefined).then(ledgerMeta),
+    ]);
+
+    return {
+      mosqueName: report.mosqueName,
+      range: report.range,
+      ledgers: report.ledgers.map(({ transactions: _transactions, ...ledger }) => ledger),
+      totals: report.total,
+      incomeCount: report.incomeCount,
+      expenseCount: report.expenseCount,
+      meta,
+    };
+  });
+
 /** Row count for the export dialog footer when its period or scope differs from the screen. */
 export const getReportRowCount = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .validator(reportQuerySchema)
   .handler(async ({ context, data }) => {
-    requireRole(context.session, financeStaff);
-    return countReportRows(data);
+    const actor = requireRole(context.session, financeStaff);
+    return countReportRows(data, await resolveLedgerScope(actor, data.ledger));
   });

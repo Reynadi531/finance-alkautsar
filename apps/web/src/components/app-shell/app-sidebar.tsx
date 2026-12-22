@@ -1,3 +1,4 @@
+import { LedgerSwitcher } from "@/components/ledgers/ledger-switcher";
 import { MosqueIdentity } from "@/components/mosque-identity";
 import type { UserRole } from "@/server/mosque";
 
@@ -25,6 +26,8 @@ export function AppSidebar({ user, mosqueName, role, onNavigate }: AppSidebarPro
           <MosqueIdentity mosqueName={mosqueName} />
         </div>
         <div className="h-px bg-white/[0.13]" />
+
+        <LedgerSwitcher canManage={role === "admin"} onNavigate={onNavigate} />
 
         <nav aria-label="Navigasi utama" className="flex flex-col gap-[22px]">
           {sections.map((section) => (

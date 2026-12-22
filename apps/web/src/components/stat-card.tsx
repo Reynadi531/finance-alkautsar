@@ -11,6 +11,23 @@ const toneClassName = {
 
 export type StatTone = keyof typeof toneClassName;
 
+/** Widest digit in the display font, in em, with a little room to spare. */
+const digitWidth = 0.58;
+
+/**
+ * Long amounts shrink to the card's width instead of losing digits. `nowrap` is set here because
+ * the `text-balance` tone color is also Tailwind's `text-wrap: balance` utility.
+ */
+function fitToCard(value: ReactNode) {
+  const length = typeof value === "string" ? value.length : 0;
+  return {
+    whiteSpace: "nowrap",
+    fontSize: length
+      ? `min(var(--stat-size), calc(100cqi / ${(length * digitWidth).toFixed(2)}))`
+      : "var(--stat-size)",
+  } as const;
+}
+
 /** Summary figure: label with optional icon, large value, one line of context. */
 export function StatCard({
   label,
@@ -31,14 +48,17 @@ export function StatCard({
         <p className="truncate text-xs font-semibold text-ink-label">{label}</p>
         {Icon ? <Icon className="size-[18px] shrink-0 text-ink-strong" aria-hidden /> : null}
       </div>
-      <p
-        className={cn(
-          "truncate font-display text-[26px] font-semibold tracking-[-0.8px] tabular-nums sm:text-[30px]",
-          toneClassName[tone],
-        )}
-      >
-        {value}
-      </p>
+      <div className="@container flex h-[39px] items-center sm:h-[45px]">
+        <p
+          style={fitToCard(value)}
+          className={cn(
+            "truncate font-display font-semibold tracking-[-0.02em] tabular-nums [--stat-size:26px] sm:[--stat-size:30px]",
+            toneClassName[tone],
+          )}
+        >
+          {value}
+        </p>
+      </div>
       {caption ? <div className="text-[11px] leading-[18px] text-ink-muted">{caption}</div> : null}
     </div>
   );

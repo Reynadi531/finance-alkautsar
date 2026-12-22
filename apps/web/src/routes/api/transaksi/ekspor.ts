@@ -3,11 +3,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { toCsv } from "@/components/transactions/csv";
 import { kindCopy, monthParamSchema } from "@/components/transactions/model";
 import { detailFiltersFromParams } from "@/lib/ledger-filters";
+import { accessibleLedgers, resolveLedgerScope } from "@/server/ledgers";
 import { selectTransactions, transactionFilters, withRef } from "@/server/transactions";
 import { auth } from "@/services";
 
 /**
- * GET /api/transaksi/ekspor?kind=income&month=2026-10&q=infaq&cat=…&method=…&min=…&max=…&proof=…
+ * GET /api/transaksi/ekspor?[ledger=<id>&]kind=income&month=2026-10&q=infaq&cat=…&method=…&min=…&max=…&proof=…
  * &from=…&to=… — CSV of the list's current search and detailed filter.
  */
 export const Route = createFileRoute("/api/transaksi/ekspor")({
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/api/transaksi/ekspor")({
       GET: async ({ request }) => {
         const session = await auth.api.getSession({ headers: request.headers });
         const role = session?.user.role;
-        if (role !== "admin" && role !== "treasurer") {
+        if (!session || (role !== "admin" && role !== "treasurer")) {
           return new Response("Unauthorized", { status: 401 });
         }
         const params = new URL(request.url).searchParams;
@@ -25,20 +26,26 @@ export const Route = createFileRoute("/api/transaksi/ekspor")({
         if ((kind !== "income" && kind !== "expense") || !month.success) {
           return new Response("Parameter tidak valid", { status: 400 });
         }
+        const actor = { ...session.user, role };
+        const ledgerId = params.get("ledger") ?? undefined;
+        if (ledgerId && !(await accessibleLedgers(actor)).some((row) => row.id === ledgerId)) {
+          return new Response("Buku kas tidak ditemukan", { status: 403 });
+        }
+        const scope = await resolveLedgerScope(actor, ledgerId);
         const q = (params.get("q") ?? "").slice(0, 100);
         const filters = detailFiltersFromParams(params);
 
         const rows = (
-          await selectTransactions(transactionFilters(kind, month.data, q, filters))
+          await selectTransactions(transactionFilters(scope, kind, month.data, q, filters))
         ).map(withRef);
         const isExpense = kind === "expense";
         const header = [
           "Referensi",
           "Tanggal",
+          "Buku kas",
           "Kode tipe",
           "Tipe",
           "Jumlah (Rp)",
-          "Skala",
           "Metode pembayaran",
           ...(isExpense ? ["Penerima"] : []),
           "Keterangan",
@@ -47,10 +54,10 @@ export const Route = createFileRoute("/api/transaksi/ekspor")({
         const body = rows.map((row) => [
           row.ref,
           row.effectiveDate,
+          row.ledgerName,
           row.categoryCode,
           row.categoryName,
           row.amount,
-          row.scale,
           row.paymentMethod,
           ...(isExpense ? [row.recipient] : []),
           row.description,

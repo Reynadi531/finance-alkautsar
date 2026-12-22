@@ -1,5 +1,5 @@
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import z from "zod";
@@ -13,6 +13,7 @@ import {
   FormField,
   invalidProps,
 } from "@/components/form-field";
+import { LedgerAccessField } from "@/components/ledgers/ledger-access-field";
 import { InfoNote } from "@/components/info-note";
 import { PasswordInput } from "@/components/users/password-input";
 import { roleOptions } from "@/components/users/user-display";
@@ -23,6 +24,7 @@ import {
   updateUser,
   type UserRow,
 } from "@/functions/users";
+import { fullLedgerAccess, ledgerAccessSchema, type LedgerRef } from "@/lib/ledgers";
 import type { UserRole } from "@/server/mosque";
 
 const nameRule = z
@@ -71,6 +73,7 @@ const createSchema = z.object({
   email: z.string().trim().pipe(z.email("Masukkan alamat email yang valid.")),
   password: passwordRule,
   role: roleRule,
+  ledgerAccess: ledgerAccessSchema,
 });
 
 /** S07 "Tambah pengguna": creates an account with a temporary password and a role. */
@@ -78,10 +81,12 @@ export function CreateUserDialog({
   open,
   onOpenChange,
   mosqueName,
+  ledgers,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mosqueName: string;
+  ledgers: readonly LedgerRef[];
 }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -89,7 +94,13 @@ export function CreateUserDialog({
   const [formError, setFormError] = useState<string | null>(null);
 
   const form = useForm({
-    defaultValues: { name: "", email: "", password: "", role: "" as UserRole | "" },
+    defaultValues: {
+      name: "",
+      email: "",
+      password: "",
+      role: "" as UserRole | "",
+      ledgerAccess: fullLedgerAccess,
+    },
     validators: { onSubmit: createSchema },
     onSubmitInvalid: () => setTimeout(() => focusFirstInvalid(formRef.current)),
     onSubmit: async ({ value }) => {
@@ -219,7 +230,11 @@ export function CreateUserDialog({
                 <AppSelect
                   id="user-role"
                   value={field.state.value || null}
-                  onValueChange={(value) => field.handleChange(value as UserRole)}
+                  onValueChange={(value) => {
+                    field.handleChange(value as UserRole);
+                    // The access field only exists for treasurers; never submit a hidden choice.
+                    if (value !== "treasurer") form.setFieldValue("ledgerAccess", fullLedgerAccess);
+                  }}
                   options={roleOptions}
                   placeholder="Pilih peran"
                   {...invalidProps("user-role", error)}
@@ -228,6 +243,22 @@ export function CreateUserDialog({
             );
           }}
         </form.Field>
+        <form.Subscribe selector={(state) => state.values.role}>
+          {(role) =>
+            role === "treasurer" && ledgers.length > 0 ? (
+              <form.Field name="ledgerAccess">
+                {(field) => (
+                  <LedgerAccessField
+                    ledgers={ledgers}
+                    value={field.state.value}
+                    onChange={field.handleChange}
+                    error={firstError(field.state.meta.errors)}
+                  />
+                )}
+              </form.Field>
+            ) : null
+          }
+        </form.Subscribe>
         <InfoNote icon={false}>
           Kata sandi tidak akan ditampilkan kembali dan tidak dicatat dalam riwayat perubahan.
         </InfoNote>
@@ -353,6 +384,23 @@ function EditUserForm({
           );
         }}
       </form.Field>
+      <form.Subscribe selector={(state) => state.values.role}>
+        {(role) =>
+          role === "treasurer" ? (
+            <InfoNote icon={false}>
+              Buku kas yang dapat dibuka bendahara diatur di{" "}
+              <Link
+                to="/dashboard/pengaturan"
+                hash="akses-bendahara"
+                className="font-semibold text-link underline-offset-2 hover:underline"
+              >
+                Pengaturan Masjid
+              </Link>
+              .
+            </InfoNote>
+          ) : null
+        }
+      </form.Subscribe>
       <FormAlert message={formError} />
       <div className="mt-1 flex flex-col-reverse gap-2 border-t border-line pt-5 sm:flex-row sm:justify-end">
         <ActionButton tone="outline" onClick={onDone}>

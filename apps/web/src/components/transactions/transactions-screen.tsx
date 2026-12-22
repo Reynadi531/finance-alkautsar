@@ -16,6 +16,8 @@ import { ActionButton, actionButtonVariants } from "@/components/action-button";
 import { AppSelect } from "@/components/app-select";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ActiveFilterChips, DetailFilterButton } from "@/components/detail-filter";
+import { InfoNote } from "@/components/info-note";
+import { useLedgerView } from "@/components/ledgers/use-ledger-view";
 import { PageContainer, PageError } from "@/components/page-layout";
 import { PageHeader } from "@/components/page-header";
 import { Panel } from "@/components/panel";
@@ -53,7 +55,11 @@ import { TransactionInsight, TransactionSummary } from "./transaction-summary";
 import { TransactionTable, type TransactionListRow } from "./transaction-table";
 
 /** Loader deps for both list routes; `add` is excluded so opening the dialog never refetches. */
-export function transactionLoaderDeps({ search }: { search: TransactionSearch }) {
+export function transactionLoaderDeps({
+  search,
+}: {
+  search: TransactionSearch & { buku?: string };
+}) {
   const { add: _add, ...deps } = search;
   return deps;
 }
@@ -65,6 +71,7 @@ export function loadTransactions(
 ) {
   return getTransactionPage({
     data: {
+      ledger: deps.buku,
       kind,
       month: resolveMonth(deps, monthOf(todayIso())),
       q: deps.q ?? "",
@@ -96,6 +103,8 @@ export function TransactionsScreen({
   const { kind } = data;
   const copy = kindCopy[kind];
   const router = useRouter();
+  const ledgerView = useLedgerView();
+  const { canRecord, showLedgerNames } = ledgerView;
 
   const [editor, setEditor] = useState<EditorState>({ open: false, row: null, key: 0 });
   const [detail, setDetail] = useState<{ open: boolean; row: TransactionListRow | null }>({
@@ -112,8 +121,8 @@ export function TransactionsScreen({
 
   // `?add=1` (dashboard quick actions) opens the add dialog on arrival.
   useEffect(() => {
-    if (search.add) openEditor(null);
-  }, [search.add, openEditor]);
+    if (search.add && canRecord) openEditor(null);
+  }, [search.add, canRecord, openEditor]);
 
   function closeEditor() {
     setEditor((previous) => ({ ...previous, open: false }));
@@ -161,6 +170,7 @@ export function TransactionsScreen({
     filters,
   );
   if (data.q) exportParams.set("q", data.q);
+  if (ledgerView.active) exportParams.set("ledger", ledgerView.active.id);
 
   async function confirmDelete() {
     if (!toDelete) return;
@@ -225,39 +235,51 @@ export function TransactionsScreen({
       <p>
         Belum ada {copy.noun} tercatat pada {periodText}.
       </p>
-      <ActionButton tone="brand" onClick={() => openEditor(null)}>
-        <Plus aria-hidden />
-        {copy.addLabel}
-      </ActionButton>
+      {canRecord ? (
+        <ActionButton tone="brand" onClick={() => openEditor(null)}>
+          <Plus aria-hidden />
+          {copy.addLabel}
+        </ActionButton>
+      ) : null}
     </div>
   );
 
   return (
     <PageContainer>
       <PageHeader
+        breadcrumbs={[ledgerView.label, "Transaksi", copy.title]}
         title={copy.title}
         description={copy.description}
         action={
-          <>
-            <ActionButton
-              tone="outline"
-              className="flex-1 sm:flex-none"
-              onClick={() => setImportOpen(true)}
-            >
-              <Upload aria-hidden />
-              Impor CSV
-            </ActionButton>
-            <ActionButton
-              tone="brand"
-              className="flex-1 sm:flex-none"
-              onClick={() => openEditor(null)}
-            >
-              <Plus aria-hidden />
-              {copy.addLabel}
-            </ActionButton>
-          </>
+          canRecord ? (
+            <>
+              <ActionButton
+                tone="outline"
+                className="flex-1 sm:flex-none"
+                onClick={() => setImportOpen(true)}
+              >
+                <Upload aria-hidden />
+                Impor CSV
+              </ActionButton>
+              <ActionButton
+                tone="brand"
+                className="flex-1 sm:flex-none"
+                onClick={() => openEditor(null)}
+              >
+                <Plus aria-hidden />
+                {copy.addLabel}
+              </ActionButton>
+            </>
+          ) : undefined
         }
       />
+
+      {canRecord ? null : (
+        <InfoNote className="border border-line p-4">
+          Buku kas ini diarsipkan. Transaksinya dapat dilihat dan diekspor, tetapi tidak dapat
+          ditambah atau diubah.
+        </InfoNote>
+      )}
 
       <TransactionSummary
         kind={kind}
@@ -347,6 +369,7 @@ export function TransactionsScreen({
 
         <TransactionTable
           rows={data.rows}
+          showLedgerNames={showLedgerNames}
           emptyMessage={emptyMessage}
           onView={(row) => setDetail({ open: true, row })}
           onEdit={(row) => openEditor(row)}
@@ -369,6 +392,8 @@ export function TransactionsScreen({
         open={editor.open}
         onOpenChange={(open) => (open ? undefined : closeEditor())}
         row={editor.row}
+        ledgers={ledgerView.writable}
+        activeLedgerId={ledgerView.active?.id}
         categories={data.categories}
         mosqueName={mosqueName}
         onSaved={() => {
@@ -390,6 +415,8 @@ export function TransactionsScreen({
 
       <ImportDialog
         kind={kind}
+        ledgers={ledgerView.writable}
+        activeLedgerId={ledgerView.active?.id}
         open={importOpen}
         onOpenChange={setImportOpen}
         onImported={() => {

@@ -200,6 +200,16 @@ export function KindFilter({
 }
 
 /** "● Data diperbarui 31 Okt 2026" from the latest ledger change. */
+/** Shown when the link's period was reversed and the current month is used instead. */
+export function RejectedRangeNote() {
+  return (
+    <p role="alert" className="rounded-lg bg-expense-surface px-4 py-3 text-[13px] text-expense">
+      Rentang tanggal di tautan ditolak: {invalidRangeMessage.toLowerCase()} Laporan menampilkan
+      bulan ini.
+    </p>
+  );
+}
+
 export function UpdatedStamp({ updatedAt }: { updatedAt: string | null }) {
   return (
     <p className="flex items-center gap-2 text-xs font-medium text-ink-muted">

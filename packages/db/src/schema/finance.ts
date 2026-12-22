@@ -9,6 +9,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -17,9 +18,6 @@ import {
 import { user } from "./auth";
 
 export const transactionKind = pgEnum("transaction_kind", ["income", "expense"]);
-
-// Whether a transaction is a small (kecil) or large (besar) one, chosen by the treasurer.
-export const transactionScale = pgEnum("transaction_scale", ["kecil", "besar"]);
 
 // Metadata for uploaded files (transaction proofs, login background); each is at most 5 MB.
 // The bytes live in S3-compatible object storage under `key`.
@@ -53,6 +51,44 @@ export const mosque = pgTable(
       .notNull(),
   },
   (table) => [check("mosque_singleton", sql`${table.id} = 1`)],
+);
+
+// A cash book ("buku kas"). Every transaction belongs to exactly one; categories are shared.
+export const ledger = pgTable(
+  "ledger",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    name: text("name").notNull(),
+    note: text("note"),
+    // Archived ledgers are closed: readable and still counted in balances, but not writable.
+    archivedAt: timestamp("archived_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at")
+      .defaultNow()
+      .$onUpdate(() => new Date())
+      .notNull(),
+  },
+  (table) => [uniqueIndex("ledger_name_idx").on(sql`lower(btrim(${table.name}))`)],
+);
+
+// Ledgers a treasurer may use when `user.allLedgers` is false. Other roles ignore this table.
+export const ledgerAccess = pgTable(
+  "ledger_access",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    ledgerId: text("ledger_id")
+      .notNull()
+      .references(() => ledger.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.ledgerId] }),
+    index("ledger_access_ledger_idx").on(table.ledgerId),
+  ],
 );
 
 export const category = pgTable(
@@ -90,6 +126,9 @@ export const ledgerTransaction = pgTable(
       .$defaultFn(() => crypto.randomUUID()),
     // Sequential reference number; displayed as MSK-<year>-<number> or KLR-<year>-<number>.
     number: integer("number").generatedAlwaysAsIdentity().notNull().unique(),
+    ledgerId: text("ledger_id")
+      .notNull()
+      .references(() => ledger.id),
     kind: transactionKind("kind").notNull(),
     categoryId: text("category_id")
       .notNull()
@@ -97,7 +136,6 @@ export const ledgerTransaction = pgTable(
     effectiveDate: date("effective_date", { mode: "string" }).notNull(),
     // Integer rupiah; never floating point.
     amount: bigint("amount", { mode: "number" }).notNull(),
-    scale: transactionScale("scale").default("kecil").notNull(),
     paymentMethod: text("payment_method"),
     recipient: text("recipient"),
     description: text("description"),
@@ -115,6 +153,7 @@ export const ledgerTransaction = pgTable(
   (table) => [
     check("ledger_transaction_amount_positive", sql`${table.amount} > 0`),
     index("ledger_transaction_date_idx").on(table.effectiveDate),
+    index("ledger_transaction_ledger_idx").on(table.ledgerId, table.effectiveDate),
   ],
 );
 
@@ -132,6 +171,7 @@ export const auditEntity = pgEnum("audit_entity", [
   "user",
   "mosque",
   "report",
+  "ledger",
 ]);
 
 // Append-only change history (S08). Never store passwords, tokens, or file contents here.

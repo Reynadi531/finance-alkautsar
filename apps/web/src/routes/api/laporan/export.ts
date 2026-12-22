@@ -2,21 +2,29 @@ import { createFileRoute } from "@tanstack/react-router";
 import z from "zod";
 
 import {
+  consolidatedFileName,
   reportFileName,
   reportFormats,
   reportKindLabels,
   reportQuerySchema,
+  reportTypes,
+  type ReportFormat,
 } from "@/components/report/report-query";
 import { formatRange } from "@/lib/date-range";
+import { combinedLedgersLabel } from "@/lib/ledgers";
 import { detailFiltersFromParams } from "@/lib/ledger-filters";
 import { recordAudit } from "@/server/audit";
 import { financeStaff } from "@/server/authz";
+import { renderConsolidatedReport } from "@/server/consolidated-export";
+import { buildConsolidatedReport } from "@/server/consolidated-report";
+import { accessibleLedgers, hasAllLedgers, resolveLedgerScope } from "@/server/ledgers";
 import { buildCashReport } from "@/server/report";
 import { renderCashReport, reportMimeTypes } from "@/server/report-export";
 import { auth, db } from "@/services";
 
 const exportSchema = reportQuerySchema.and(
   z.object({
+    type: z.enum(reportTypes, { error: "Jenis laporan tidak valid." }).default("detail"),
     format: z.enum(reportFormats, { error: "Format berkas harus xlsx atau pdf." }),
     running: z.enum(["1", "0"], { error: "Opsi saldo berjalan tidak valid." }).default("1"),
   }),
@@ -29,11 +37,29 @@ function textResponse(message: string, status: number) {
   });
 }
 
+function fileResponse(
+  file: Uint8Array<ArrayBuffer>,
+  { fileName, format, rows }: { fileName: string; format: ReportFormat; rows: number },
+) {
+  return new Response(file, {
+    headers: {
+      "Content-Type": reportMimeTypes[format],
+      "Content-Length": String(file.byteLength),
+      "Content-Disposition": `attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      "X-Report-Rows": String(rows),
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 /**
- * GET /api/laporan/export?format=xlsx|pdf&from=YYYY-MM-DD&to=YYYY-MM-DD&kind=all|income|expense&running=1|0
- *   [&q=…&cat=id1,id2&method=Tunai,none&min=…&max=…&skala=kecil|besar&proof=with|without]
+ * GET /api/laporan/export?[ledger=<id>&]format=xlsx|pdf&from=YYYY-MM-DD&to=YYYY-MM-DD&kind=all|income|expense&running=1|0
+ *   [&q=…&cat=id1,id2&method=Tunai,none&min=…&max=…&proof=with|without]
  * Builds the S06 cash report file from the same ledger computation as the screen and records
  * an audit entry. Admin and treasurer only.
+ *
+ * With `type=consolidated` it builds the consolidated statement instead: a summary of
+ * every ledger and their total, then the transactions of each ledger. It takes only the period and format, and needs access to all ledgers.
  */
 export const Route = createFileRoute("/api/laporan/export")({
   server: {
@@ -55,18 +81,56 @@ export const Route = createFileRoute("/api/laporan/export")({
           const message = parsed.error.issues[0]?.message ?? "Parameter ekspor tidak valid.";
           return textResponse(message, 400);
         }
-        const { format, running, ...base } = parsed.data;
+        const { type, format, running, ...base } = parsed.data;
         // `from`/`to` in the URL are the report period, never part of the detailed filter.
         const { from: _from, to: _to, ...filters } = detailFiltersFromParams(searchParams);
         const query = { ...base, filters };
 
-        const report = await buildCashReport(query);
+        const actor = { ...session.user, role };
+
+        if (type === "consolidated") {
+          if (!hasAllLedgers(actor)) {
+            return textResponse(
+              "Laporan konsolidasi hanya untuk pengguna dengan akses ke semua buku kas.",
+              403,
+            );
+          }
+          const range = { from: base.from, to: base.to };
+          const report = await buildConsolidatedReport(range, await accessibleLedgers(actor));
+          const file = await renderConsolidatedReport(report, format, {
+            exportedBy: session.user.name,
+            exportedAt: new Date(),
+          });
+          const rows = report.incomeCount + report.expenseCount;
+          const fileName = consolidatedFileName(report.mosqueName, range, format);
+          await recordAudit(db, {
+            actorId: session.user.id,
+            action: "create",
+            entity: "report",
+            entityId: crypto.randomUUID(),
+            entityLabel: `Laporan konsolidasi · ${formatRange(range)}`,
+            summary: "Mengekspor laporan konsolidasi kas",
+            after: {
+              ledgerName: combinedLedgersLabel(true),
+              format,
+              ...range,
+              scope: "Konsolidasi",
+            },
+            note: `${fileName} · ${report.ledgers.length} buku kas · ${rows} transaksi`,
+          });
+          return fileResponse(file, { fileName, format, rows });
+        }
+
+        if (query.ledger && !(await accessibleLedgers(actor)).some((l) => l.id === query.ledger)) {
+          return textResponse("Buku kas tidak ditemukan atau tidak dapat Anda akses.", 403);
+        }
+        const report = await buildCashReport(query, await resolveLedgerScope(actor, query.ledger));
         const file = await renderCashReport(report, format, {
           running: running === "1",
           exportedBy: session.user.name,
           exportedAt: new Date(),
         });
-        const fileName = reportFileName(report.mosqueName, query, format);
+        const fileName = reportFileName(report.mosqueName, report.ledgerName, query, format);
 
         await recordAudit(db, {
           actorId: session.user.id,
@@ -76,6 +140,7 @@ export const Route = createFileRoute("/api/laporan/export")({
           entityLabel: `Laporan kas · ${formatRange(query)}`,
           summary: "Mengekspor laporan kas",
           after: {
+            ledgerName: report.ledgerLabel,
             format,
             from: query.from,
             to: query.to,
@@ -85,15 +150,7 @@ export const Route = createFileRoute("/api/laporan/export")({
           note: `${fileName} · ${report.rows.length} transaksi${running === "1" ? "" : " · tanpa saldo berjalan"}`,
         });
 
-        return new Response(file, {
-          headers: {
-            "Content-Type": reportMimeTypes[format],
-            "Content-Length": String(file.byteLength),
-            "Content-Disposition": `attachment; filename="${fileName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
-            "X-Report-Rows": String(report.rows.length),
-            "Cache-Control": "no-store",
-          },
-        });
+        return fileResponse(file, { fileName, format, rows: report.rows.length });
       },
     },
   },

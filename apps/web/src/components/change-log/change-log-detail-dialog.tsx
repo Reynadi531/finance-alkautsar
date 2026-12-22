@@ -118,7 +118,8 @@ function DetailBody({ entry }: { entry: ChangeLogEntry }) {
           <div className="h-px bg-line" />
           <Link
             to={transactionLink.to}
-            search={{ q: transactionLink.q } as never}
+            // Searches every ledger: the entry may belong to another one than `?buku=`.
+            search={{ q: transactionLink.q, buku: undefined } as never}
             className="inline-flex items-center gap-1.5 self-start rounded text-xs font-semibold text-link outline-none hover:underline focus-visible:ring-2 focus-visible:ring-primary-action/30"
           >
             Lihat transaksi terkait

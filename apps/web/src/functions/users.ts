@@ -3,10 +3,12 @@ import { createServerFn } from "@tanstack/react-start";
 import { and, count, eq, ilike, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import z from "zod";
 
+import { fullLedgerAccess, ledgerAccessSchema } from "@/lib/ledgers";
 import { pageOffset } from "@/lib/pagination";
 import { authMiddleware } from "@/middleware/auth";
 import { recordAudit, type AuditSnapshots } from "@/server/audit";
 import { adminOnly, requireRole } from "@/server/authz";
+import { describeLedgerAccess, writeLedgerAccess } from "@/server/ledgers";
 import { auth, db } from "@/services";
 
 export const USERS_PAGE_SIZE = 6;
@@ -154,6 +156,8 @@ export const createUserSchema = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Masukkan alamat email yang valid.")),
   password: passwordSchema,
   role: roleSchema,
+  /** Only used for treasurers; other roles always read every ledger. */
+  ledgerAccess: ledgerAccessSchema.default(fullLedgerAccess),
 });
 
 export type CreateUserResult =
@@ -200,6 +204,8 @@ export const createUser = createServerFn({ method: "POST" })
       await db.transaction(async (tx) => {
         // Set the role explicitly in case the adapter drops non-input additional fields.
         await tx.update(user).set({ role: data.role }).where(eq(user.id, created.id));
+        const isTreasurer = data.role === "treasurer";
+        if (isTreasurer) await writeLedgerAccess(tx, created.id, data.ledgerAccess);
         await recordAudit(tx, {
           actorId: actor.id,
           action: "create",
@@ -207,7 +213,10 @@ export const createUser = createServerFn({ method: "POST" })
           entityId: created.id,
           entityLabel: entityLabel(data),
           summary: "Menambahkan pengguna",
-          after: snapshot({ ...data, deactivatedAt: null }),
+          after: {
+            ...snapshot({ ...data, deactivatedAt: null }),
+            ...(isTreasurer ? { ledgerAccess: await describeLedgerAccess(tx, created.id) } : {}),
+          },
         });
       });
     } catch (error) {

@@ -1,17 +1,12 @@
 import z from "zod";
 
-import {
-  MAX_AMOUNT,
-  paymentMethods,
-  transactionScaleLabels,
-  transactionScales,
-} from "@/components/transactions/constants";
+import { MAX_AMOUNT, paymentMethods } from "@/components/transactions/constants";
 import { formatTableDate, isoDateSchema } from "@/lib/date-range";
 import { formatRupiah } from "@/lib/money";
 
 /**
  * Detailed transaction filters shared by Uang Masuk, Uang Keluar and Laporan kas: transaction
- * type (category), payment method, scale (kecil/besar), amount range, proof attachment and an
+ * type (category), payment method, amount range, proof attachment and an
  * optional date range.
  * Client-safe; the SQL lives in `server/ledger-filters.ts`.
  */
@@ -35,10 +30,6 @@ export const proofFilterLabels: Record<ProofFilter, string> = {
   without: "Tanpa bukti",
 };
 
-export const scaleFilters = transactionScales;
-export type ScaleFilter = (typeof scaleFilters)[number];
-export const scaleFilterLabels = transactionScaleLabels;
-
 const MAX_CATEGORY_FILTERS = 100;
 
 /** Parsed filters, as the server functions receive them. */
@@ -47,7 +38,6 @@ export const detailFiltersSchema = z.object({
   methods: z.array(z.enum(methodFilters)).max(methodFilters.length).default([]),
   min: z.number().int().min(0).max(MAX_AMOUNT).optional(),
   max: z.number().int().min(0).max(MAX_AMOUNT).optional(),
-  scale: z.enum(scaleFilters).optional(),
   proof: z.enum(proofFilters).optional(),
   /** Inclusive date bounds; either side may be open. */
   from: isoDateSchema.optional(),
@@ -69,7 +59,7 @@ const dateParam = isoDateSchema.optional().catch(undefined);
 
 /**
  * Search params of the detailed filter (`?cat=id1,id2&method=Tunai,none&min=100000&max=500000
- * &skala=besar&proof=with&from=2026-10-01&to=2026-10-15`). Also used by the export API routes. Invalid
+ * &proof=with&from=2026-10-01&to=2026-10-15`). Also used by the export API routes. Invalid
  * values are dropped instead of failing the page.
  */
 export const detailFilterSearchShape = {
@@ -77,7 +67,6 @@ export const detailFilterSearchShape = {
   method: listParam,
   min: amountParam,
   max: amountParam,
-  skala: z.enum(scaleFilters).optional().catch(undefined),
   proof: z.enum(proofFilters).optional().catch(undefined),
   from: dateParam,
   to: dateParam,
@@ -120,7 +109,6 @@ export function detailFiltersFromSearch(search: DetailFilterSearch): DetailFilte
     methods: splitList(search.method).filter(isMethodFilter),
     min,
     max,
-    scale: search.skala,
     proof: search.proof,
     from,
     to,
@@ -134,7 +122,6 @@ export function detailFiltersToSearch(filters: DetailFilters): DetailFilterSearc
     method: filters.methods.length ? filters.methods.join(",") : undefined,
     min: filters.min,
     max: filters.max,
-    skala: filters.scale,
     proof: filters.proof,
     from: filters.from,
     to: filters.to,
@@ -164,7 +151,7 @@ export function detailFiltersFromParams(params: URLSearchParams) {
 /** Removable pieces of the active filter, for the chip row and the export notes. */
 export type FilterChip = {
   key: string;
-  /** "Tipe", "Metode", "Skala", ... */
+  /** "Tipe", "Metode", ... */
   group: string;
   label: string;
   /** The filters with this chip removed. */
@@ -221,14 +208,6 @@ export function describeDetailFilters(
       without: { ...filters, methods: filters.methods.filter((item) => item !== method) },
     });
   }
-  if (filters.scale) {
-    chips.push({
-      key: "scale",
-      group: "Skala",
-      label: scaleFilterLabels[filters.scale],
-      without: { ...filters, scale: undefined },
-    });
-  }
   const amount = amountRangeLabel(filters.min, filters.max);
   if (amount) {
     chips.push({
@@ -267,7 +246,6 @@ export function hasDetailFilters(filters: DetailFilters) {
     filters.methods.length > 0 ||
     filters.min !== undefined ||
     filters.max !== undefined ||
-    filters.scale !== undefined ||
     filters.proof !== undefined ||
     filters.from !== undefined ||
     filters.to !== undefined
@@ -280,7 +258,6 @@ export function countDetailFilters(filters: DetailFilters) {
     filters.categories.length > 0,
     filters.methods.length > 0,
     filters.min !== undefined || filters.max !== undefined,
-    filters.scale !== undefined,
     filters.proof !== undefined,
     filters.from !== undefined || filters.to !== undefined,
   ].filter(Boolean).length;

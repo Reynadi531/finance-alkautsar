@@ -1,5 +1,5 @@
 import { cn } from "@keuangan-alkautsar/ui/lib/utils";
-import { CalendarDays, FileSpreadsheet, FileText } from "lucide-react";
+import { CalendarDays, FileSpreadsheet, FileText, Layers, ListOrdered } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { ActionButton } from "@/components/action-button";
@@ -15,16 +15,20 @@ import {
   type ReportFormat,
   type ReportKind,
   type ReportQuery,
+  type ReportType,
 } from "@/components/report/report-query";
 import { getReportRowCount } from "@/functions/report";
 import { appendDetailFilters, emptyDetailFilters } from "@/lib/ledger-filters";
+import { combinedLedgersLabel } from "@/lib/ledgers";
 
 export type ExportedReport = {
+  type: ReportType;
   blob: Blob;
   fileName: string;
   format: ReportFormat;
   rows: number;
   query: ReportQuery;
+  ledgerLabel: string;
 };
 
 /** Saves a downloaded blob through a temporary object URL. */
@@ -45,7 +49,29 @@ function fileNameFrom(disposition: string | null, fallback: string) {
   return disposition?.match(/filename="([^"]+)"/i)?.[1] ?? fallback;
 }
 
-const formats: { value: ReportFormat; label: string; detail: string; icon: typeof FileText }[] = [
+type Choice<Value extends string> = {
+  value: Value;
+  label: string;
+  detail: string;
+  icon: typeof FileText;
+};
+
+const types: Choice<ReportType>[] = [
+  {
+    value: "detail",
+    label: "Rincian transaksi",
+    detail: "Daftar transaksi sesuai laporan di layar",
+    icon: ListOrdered,
+  },
+  {
+    value: "consolidated",
+    label: "Konsolidasi",
+    detail: "Ringkasan dan rincian transaksi setiap buku kas",
+    icon: Layers,
+  },
+];
+
+const formats: Choice<ReportFormat>[] = [
   { value: "xlsx", label: "Excel", detail: "XLSX · lembar kerja", icon: FileSpreadsheet },
   { value: "pdf", label: "PDF", detail: "PDF · siap dibagikan", icon: FileText },
 ];
@@ -54,14 +80,56 @@ function SectionLegend({ children }: { children: ReactNode }) {
   return <legend className="mb-3 text-xs font-semibold text-ink">{children}</legend>;
 }
 
+function ChoiceCard<Value extends string>({
+  name,
+  option,
+  checked,
+  onSelect,
+}: {
+  name: string;
+  option: Choice<Value>;
+  checked: boolean;
+  onSelect: (value: Value) => void;
+}) {
+  const Icon = option.icon;
+  return (
+    <label
+      className={cn(
+        "flex cursor-pointer flex-col gap-2 rounded-lg border bg-white p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-action/30",
+        checked
+          ? "border-2 border-primary-action bg-action p-[11px]"
+          : "border-line hover:bg-muted-surface",
+      )}
+    >
+      <input
+        type="radio"
+        name={name}
+        value={option.value}
+        checked={checked}
+        onChange={() => onSelect(option.value)}
+        className="sr-only"
+      />
+      <Icon
+        className={cn("size-[18px]", checked ? "text-ink-strong" : "text-ink-muted")}
+        aria-hidden
+      />
+      <span className="text-[13px] font-semibold text-ink">{option.label}</span>
+      <span className="text-[11px] text-ink-muted">{option.detail}</span>
+    </label>
+  );
+}
+
 /**
- * "Ekspor laporan kas": format, period, scope, and running-balance option. Generates the file
+ * "Ekspor laporan kas": report type (transactions or consolidation), format, period, scope, and running-balance option. Generates the file
  * server-side (same computation as the screen), downloads it, and hands it to `onExported`.
  */
 export function ExportDialog({
   open,
   onOpenChange,
   mosqueName,
+  ledgerLabel,
+  canConsolidate,
+  initialType = "detail",
   initialQuery,
   initialCount,
   filterSummary,
@@ -70,6 +138,12 @@ export function ExportDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mosqueName: string;
+  /** Ledger(s) the report covers, in words. */
+  ledgerLabel: string;
+  /** Offers the consolidated statement of every ledger. */
+  canConsolidate: boolean;
+  /** Report type selected when the dialog opens. */
+  initialType?: ReportType;
   initialQuery: ReportQuery;
   /** Row count of `initialQuery`, already known from the screen. */
   initialCount: number;
@@ -78,10 +152,12 @@ export function ExportDialog({
   onExported: (report: ExportedReport) => void;
 }) {
   const id = useId();
+  const [type, setType] = useState<ReportType>(initialType);
+  const consolidated = type === "consolidated";
   const [format, setFormat] = useState<ReportFormat>("xlsx");
   const [from, setFrom] = useState(initialQuery.from);
   const [to, setTo] = useState(initialQuery.to);
-  const [kind, setKind] = useState<ReportKind>(initialQuery.kind);
+  const [pickedKind, setKind] = useState<ReportKind>(initialQuery.kind);
   const [running, setRunning] = useState(true);
   const screenFiltered = isReportFiltered(initialQuery);
   const [useFilters, setUseFilters] = useState(true);
@@ -95,6 +171,7 @@ export function ExportDialog({
   // Reset to the screen's filter each time the dialog opens.
   useEffect(() => {
     if (!open) return;
+    setType(initialType);
     setFormat("xlsx");
     setFrom(initialQuery.from);
     setTo(initialQuery.to);
@@ -105,17 +182,22 @@ export function ExportDialog({
     setSubmitError(null);
     setPending(false);
     setCount(initialCount);
-  }, [open, initialQuery.from, initialQuery.to, initialQuery.kind, initialCount]);
+  }, [open, initialType, initialQuery.from, initialQuery.to, initialQuery.kind, initialCount]);
 
+  const coveredLedgers = consolidated ? combinedLedgersLabel(true) : ledgerLabel;
   const validRange = Boolean(from && to && from <= to);
-  const applied = useFilters && screenFiltered;
+  // The consolidated statement always covers every ledger and transaction.
+  const ledger = consolidated ? undefined : initialQuery.ledger;
+  const kind = consolidated ? "all" : pickedKind;
+  const applied = !consolidated && useFilters && screenFiltered;
   const q = applied ? initialQuery.q : "";
   const filters = applied ? initialQuery.filters : emptyDetailFilters;
+  const samePeriod = from === initialQuery.from && to === initialQuery.to;
   const sameAsScreen =
-    from === initialQuery.from &&
-    to === initialQuery.to &&
+    samePeriod &&
+    ledger === initialQuery.ledger &&
     kind === initialQuery.kind &&
-    (useFilters || !screenFiltered);
+    applied === screenFiltered;
 
   // Keep the footer count in step with the chosen period and scope.
   useEffect(() => {
@@ -127,7 +209,7 @@ export function ExportDialog({
     let cancelled = false;
     setCount(null);
     const timer = setTimeout(() => {
-      getReportRowCount({ data: { from, to, kind, q, filters } })
+      getReportRowCount({ data: { ledger, from, to, kind, q, filters } })
         .then((value) => {
           if (!cancelled) setCount(value);
         })
@@ -139,7 +221,7 @@ export function ExportDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [open, from, to, kind, q, filters, validRange, sameAsScreen, initialCount]);
+  }, [open, ledger, from, to, kind, q, filters, validRange, sameAsScreen, initialCount]);
 
   async function submit() {
     setSubmitError(null);
@@ -157,9 +239,10 @@ export function ExportDialog({
     setPending(true);
     try {
       const params = appendDetailFilters(
-        new URLSearchParams({ format, from, to, kind, running: running ? "1" : "0" }),
+        new URLSearchParams({ type, format, from, to, kind, running: running ? "1" : "0" }),
         filters,
       );
+      if (ledger) params.set("ledger", ledger);
       if (q) params.set("q", q);
       const response = await fetch(`/api/laporan/export?${params}`, { credentials: "same-origin" });
       if (!response.ok) {
@@ -173,7 +256,15 @@ export function ExportDialog({
       );
       const rows = Number(response.headers.get("X-Report-Rows") ?? count ?? 0);
       saveBlob(blob, fileName);
-      onExported({ blob, fileName, format, rows, query: { from, to, kind, q, filters } });
+      onExported({
+        type,
+        blob,
+        fileName,
+        format,
+        rows,
+        query: { ledger, from, to, kind, q, filters },
+        ledgerLabel: coveredLedgers,
+      });
     } catch (error) {
       setSubmitError(
         error instanceof TypeError
@@ -187,7 +278,9 @@ export function ExportDialog({
     }
   }
 
-  const eyebrow = validRange ? reportTitle(mosqueName, { from, to }) : mosqueName;
+  const eyebrow = `${coveredLedgers} · ${
+    validRange ? reportTitle(mosqueName, { from, to }) : mosqueName
+  }`;
   const dateInputClassName = cn(
     fieldControlClassName,
     "h-12 rounded-lg px-3.5 text-[13px] [&::-webkit-calendar-picker-indicator]:opacity-0",
@@ -208,7 +301,7 @@ export function ExportDialog({
             <span aria-live="polite">
               {validRange ? (count === null ? "Menghitung transaksi…" : `${count} transaksi`) : "—"}
               {" · "}
-              {sameAsScreen ? "Periode terpilih" : "Periode khusus"}
+              {(consolidated ? samePeriod : sameAsScreen) ? "Periode terpilih" : "Periode khusus"}
             </span>
           }
         >
@@ -231,42 +324,38 @@ export function ExportDialog({
         }}
       >
         <p className="text-[11px] font-semibold tracking-[0.04em] whitespace-pre-wrap text-ink-label uppercase">
-          {eyebrow.replace(" · ", "  ·  ")}
+          {eyebrow.replaceAll(" · ", "  ·  ")}
         </p>
+
+        {canConsolidate ? (
+          <fieldset>
+            <SectionLegend>Jenis laporan</SectionLegend>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {types.map((option) => (
+                <ChoiceCard
+                  key={option.value}
+                  name={`${id}-type`}
+                  option={option}
+                  checked={type === option.value}
+                  onSelect={setType}
+                />
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
 
         <fieldset>
           <SectionLegend>Format berkas</SectionLegend>
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {formats.map((option) => {
-              const Icon = option.icon;
-              const checked = format === option.value;
-              return (
-                <label
-                  key={option.value}
-                  className={cn(
-                    "flex cursor-pointer flex-col gap-2 rounded-lg border bg-white p-3 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-action/30",
-                    checked
-                      ? "border-2 border-primary-action bg-action p-[11px]"
-                      : "border-line hover:bg-muted-surface",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`${id}-format`}
-                    value={option.value}
-                    checked={checked}
-                    onChange={() => setFormat(option.value)}
-                    className="sr-only"
-                  />
-                  <Icon
-                    className={cn("size-[18px]", checked ? "text-ink-strong" : "text-ink-muted")}
-                    aria-hidden
-                  />
-                  <span className="text-[13px] font-semibold text-ink">{option.label}</span>
-                  <span className="text-[11px] text-ink-muted">{option.detail}</span>
-                </label>
-              );
-            })}
+            {formats.map((option) => (
+              <ChoiceCard
+                key={option.value}
+                name={`${id}-format`}
+                option={option}
+                checked={format === option.value}
+                onSelect={setFormat}
+              />
+            ))}
           </div>
         </fieldset>
 
@@ -315,71 +404,77 @@ export function ExportDialog({
           ) : null}
         </fieldset>
 
-        <fieldset>
-          <SectionLegend>Cakupan data</SectionLegend>
-          <div className="flex flex-wrap gap-2">
-            {reportKinds.map((value) => {
-              const checked = kind === value;
-              return (
-                <label
-                  key={value}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-xs transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-action/30",
-                    checked
-                      ? "border-primary-action bg-action font-semibold text-ink-strong"
-                      : "border-field bg-white text-ink-body hover:bg-muted-surface",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name={`${id}-kind`}
-                    value={value}
-                    checked={checked}
-                    onChange={() => setKind(value)}
-                    className="sr-only"
-                  />
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "flex size-2.5 items-center justify-center rounded-full border border-current",
-                    )}
-                  >
-                    {checked ? <span className="size-1.5 rounded-full bg-current" /> : null}
-                  </span>
-                  {reportKindLabels[value]}
-                </label>
-              );
-            })}
-          </div>
-        </fieldset>
+        {consolidated ? null : (
+          <>
+            <fieldset>
+              <SectionLegend>Cakupan data</SectionLegend>
+              <div className="flex flex-wrap gap-2">
+                {reportKinds.map((value) => {
+                  const checked = kind === value;
+                  return (
+                    <label
+                      key={value}
+                      className={cn(
+                        "flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-xs transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-action/30",
+                        checked
+                          ? "border-primary-action bg-action font-semibold text-ink-strong"
+                          : "border-field bg-white text-ink-body hover:bg-muted-surface",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name={`${id}-kind`}
+                        value={value}
+                        checked={checked}
+                        onChange={() => setKind(value)}
+                        className="sr-only"
+                      />
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "flex size-2.5 items-center justify-center rounded-full border border-current",
+                        )}
+                      >
+                        {checked ? <span className="size-1.5 rounded-full bg-current" /> : null}
+                      </span>
+                      {reportKindLabels[value]}
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
 
-        {screenFiltered ? (
-          <label className="flex cursor-pointer items-start gap-2.5 text-xs text-ink-body">
-            <input
-              type="checkbox"
-              checked={useFilters}
-              onChange={(event) => setUseFilters(event.target.checked)}
-              className="mt-px size-[17px] shrink-0 cursor-pointer rounded-[3px] accent-primary-action"
-            />
-            <span className="flex flex-col gap-1">
-              Terapkan filter dari layar
-              <span className="text-[11px] text-ink-muted">{filterSummary}</span>
-            </span>
-          </label>
-        ) : null}
+            {screenFiltered ? (
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs text-ink-body">
+                <input
+                  type="checkbox"
+                  checked={useFilters}
+                  onChange={(event) => setUseFilters(event.target.checked)}
+                  className="mt-px size-[17px] shrink-0 cursor-pointer rounded-[3px] accent-primary-action"
+                />
+                <span className="flex flex-col gap-1">
+                  Terapkan filter dari layar
+                  <span className="text-[11px] text-ink-muted">{filterSummary}</span>
+                </span>
+              </label>
+            ) : null}
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-xs text-ink-body">
-          <input
-            type="checkbox"
-            checked={running}
-            onChange={(event) => setRunning(event.target.checked)}
-            className="size-[17px] cursor-pointer rounded-[3px] accent-primary-action"
-          />
-          Sertakan saldo awal periode dan saldo berjalan
-        </label>
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-ink-body">
+              <input
+                type="checkbox"
+                checked={running}
+                onChange={(event) => setRunning(event.target.checked)}
+                className="size-[17px] cursor-pointer rounded-[3px] accent-primary-action"
+              />
+              Sertakan saldo awal periode dan saldo berjalan
+            </label>
+          </>
+        )}
 
         <InfoNote icon={false} className="rounded-lg p-3 text-xs">
-          Ekspor menggunakan baris dan perhitungan yang sama dengan laporan di layar.
+          {consolidated
+            ? "Memuat ringkasan semua buku kas, lalu rincian transaksi setiap buku kas di halaman terpisah. Filter di layar tidak diterapkan."
+            : "Ekspor menggunakan baris dan perhitungan yang sama dengan laporan di layar."}
         </InfoNote>
 
         {submitError ? (

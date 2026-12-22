@@ -1,17 +1,5 @@
 import { category, ledgerTransaction } from "@keuangan-alkautsar/db/schema/finance";
-import {
-  and,
-  eq,
-  gte,
-  ilike,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, gte, ilike, inArray, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 
 import type { DetailFilters } from "@/lib/ledger-filters";
 
@@ -57,7 +45,6 @@ export function detailFilterConditions(filters: DetailFilters): SQL[] {
   }
   if (filters.min !== undefined) conditions.push(gte(ledgerTransaction.amount, filters.min));
   if (filters.max !== undefined) conditions.push(lte(ledgerTransaction.amount, filters.max));
-  if (filters.scale) conditions.push(eq(ledgerTransaction.scale, filters.scale));
   if (filters.proof === "with") conditions.push(isNotNull(ledgerTransaction.proofFileId));
   if (filters.proof === "without") conditions.push(isNull(ledgerTransaction.proofFileId));
   if (filters.from) conditions.push(gte(ledgerTransaction.effectiveDate, filters.from));

@@ -36,6 +36,9 @@
       "cache": false,
       "env": ["ADMIN_EMAIL", "ADMIN_PASSWORD", "ADMIN_NAME"]
     },
+    "db:migrate:ledgers": {
+      "cache": false
+    },
     "db:studio": {
       "cache": false,
       "persistent": true

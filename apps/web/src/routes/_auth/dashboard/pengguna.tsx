@@ -178,7 +178,12 @@ function UsersScreen({ data }: { data: NonNullable<ReturnType<typeof Route.useLo
 
       <RoleGuide />
 
-      <CreateUserDialog open={creating} onOpenChange={setCreating} mosqueName={shell.mosqueName} />
+      <CreateUserDialog
+        open={creating}
+        onOpenChange={setCreating}
+        mosqueName={shell.mosqueName}
+        ledgers={shell.ledgers}
+      />
       <EditUserDialog
         target={target("edit")}
         isSelf={dialog?.user.id === data.currentUserId}

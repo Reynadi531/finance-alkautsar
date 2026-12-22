@@ -3,11 +3,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import z from "zod";
 
 import { CashflowChart } from "@/components/dashboard/cashflow-chart";
+import { LedgerBalances } from "@/components/dashboard/ledger-balances";
 import { QuickActions } from "@/components/dashboard/quick-actions";
 import { RecentTransactions } from "@/components/dashboard/recent-transactions";
 import { SummaryCards } from "@/components/dashboard/summary-cards";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { InfoNote } from "@/components/info-note";
+import { useLedgerView } from "@/components/ledgers/use-ledger-view";
 import { PageContainer, PageError } from "@/components/page-layout";
 import { getDashboardOverview } from "@/functions/dashboard";
 import { currentMonthRange, isFullMonth, isoDateSchema, type DateRange } from "@/lib/date-range";
@@ -26,7 +28,7 @@ function resolveRange(search: z.infer<typeof searchSchema>): DateRange {
 
 export const Route = createFileRoute("/_auth/dashboard/")({
   validateSearch: searchSchema,
-  loaderDeps: ({ search }) => resolveRange(search),
+  loaderDeps: ({ search }) => ({ ledger: search.buku, ...resolveRange(search) }),
   loader: ({ deps }) => getDashboardOverview({ data: deps }),
   head: () => ({ meta: [{ title: "Dashboard · ruangmasjid" }] }),
   component: DashboardPage,
@@ -42,6 +44,7 @@ function DashboardPage() {
   const overview = Route.useLoaderData();
   const { shell } = Route.useRouteContext();
   const navigate = Route.useNavigate();
+  const { active, showLedgerNames } = useLedgerView();
 
   if (!overview) {
     return null;
@@ -57,7 +60,7 @@ function DashboardPage() {
           Ringkasan keuangan
         </h1>
         <p className="text-[13px] leading-[23px] text-ink-lead lg:col-span-2 lg:row-start-2 lg:leading-[22px]">
-          {`Assalamu’alaikum, ${firstName(shell.user.name)}. Berikut kondisi kas ${overview.mosqueName} ${isThisMonth ? "bulan ini" : "pada periode ini"}.`}
+          {`Assalamu’alaikum, ${firstName(shell.user.name)}. Berikut kondisi ${active?.name ?? "kas"} ${overview.mosqueName} ${isThisMonth ? "bulan ini" : "pada periode ini"}.`}
         </p>
         <div className="lg:col-start-2 lg:row-start-1">
           <DateRangePicker
@@ -86,7 +89,12 @@ function DashboardPage() {
         <QuickActions role={overview.role} />
       </div>
 
+      {overview.ledgerBalances.length > 0 ? (
+        <LedgerBalances balances={overview.ledgerBalances} />
+      ) : null}
+
       <RecentTransactions
+        showLedgerNames={showLedgerNames}
         transactions={overview.recent}
         showReportLink={overview.role !== "viewer"}
       />

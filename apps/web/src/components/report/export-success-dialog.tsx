@@ -45,7 +45,8 @@ export function ExportSuccessDialog({
                 Laporan siap diunduh
               </DialogTitle>
               <DialogDescription className="text-xs leading-5 text-ink-muted">
-                Laporan kas {reportTitle(mosqueName, report.query)}
+                {report.type === "consolidated" ? "Laporan konsolidasi" : "Laporan kas"}{" "}
+                {report.ledgerLabel} · {reportTitle(mosqueName, report.query)}
               </DialogDescription>
             </div>
 
@@ -66,8 +67,9 @@ export function ExportSuccessDialog({
             </div>
 
             <InfoNote icon={false} className="rounded-lg p-3 text-xs">
-              Data file mengikuti filter, urutan transaksi, dan perhitungan saldo yang tampil pada
-              laporan.
+              {report.type === "consolidated"
+                ? "File memuat ringkasan semua buku kas dan rincian transaksi setiap buku kas di halaman terpisah."
+                : "Data file mengikuti filter, urutan transaksi, dan perhitungan saldo yang tampil pada laporan."}
             </InfoNote>
 
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">

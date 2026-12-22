@@ -1,4 +1,4 @@
-import { category, ledgerTransaction } from "@keuangan-alkautsar/db/schema/finance";
+import { category, ledger, ledgerTransaction } from "@keuangan-alkautsar/db/schema/finance";
 import { and, asc, eq, gte, inArray, isNull, lt, lte, sql } from "drizzle-orm";
 
 import { isReportFiltered, type ReportQuery } from "@/components/report/report-query";
@@ -10,6 +10,7 @@ import {
   matchColumn,
   searchCondition,
 } from "@/server/ledger-filters";
+import { inScope, type LedgerScope } from "@/server/ledgers";
 import { getMosqueName } from "@/server/mosque";
 import { db } from "@/services";
 
@@ -20,7 +21,12 @@ export type LedgerRow = {
   effectiveDate: string;
   /** Transaction description, or the category name when no description was recorded. */
   label: string;
+  categoryId: string;
   categoryName: string;
+  ledgerId: string;
+  ledgerName: string;
+  paymentMethod: string | null;
+  recipient: string | null;
   amount: number;
   /** Cash balance right after this transaction, counting every transaction in ledger order. */
   balance: number;
@@ -29,7 +35,11 @@ export type LedgerRow = {
 export type CashReport = {
   mosqueName: string;
   query: ReportQuery;
-  /** Cash balance at the end of the day before `from` (all transactions, all kinds). */
+  /** Ledger(s) covered, in words. */
+  ledgerLabel: string;
+  /** Set when the report covers exactly one ledger; otherwise rows name their own. */
+  ledgerName?: string;
+  /** Cash balance at the end of the day before `from` (all kinds, ledgers in scope). */
   openingBalance: number;
   /** Period totals over every transaction in the range, regardless of the kind filter. */
   income: number;
@@ -53,11 +63,11 @@ const live = isNull(ledgerTransaction.deletedAt);
  * The single ledger computation behind S06: the on-screen report and both export formats call
  * this, so rows, order, running balances and totals are identical everywhere.
  *
- * Running balances always follow the full cash ledger. The kind filter, search and detailed
+ * Running balances always follow every transaction of the ledgers in `scope`. The kind filter, search and detailed
  * filter only hide rows, so a filtered report still shows true cash balances and the true
  * closing balance.
  */
-export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
+export async function buildCashReport(query: ReportQuery, scope: LedgerScope): Promise<CashReport> {
   const [mosqueName, [opening], periodRows, filterSummary] = await Promise.all([
     getMosqueName(),
     db
@@ -65,7 +75,7 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
         balance: sql<string>`coalesce(sum(case when ${ledgerTransaction.kind} = 'income' then ${ledgerTransaction.amount} else -${ledgerTransaction.amount} end), 0)`,
       })
       .from(ledgerTransaction)
-      .where(and(live, lt(ledgerTransaction.effectiveDate, query.from))),
+      .where(and(live, inScope(scope), lt(ledgerTransaction.effectiveDate, query.from))),
     db
       .select({
         id: ledgerTransaction.id,
@@ -74,14 +84,21 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
         effectiveDate: ledgerTransaction.effectiveDate,
         amount: ledgerTransaction.amount,
         description: ledgerTransaction.description,
+        categoryId: category.id,
         categoryName: category.name,
+        ledgerId: ledger.id,
+        ledgerName: ledger.name,
+        paymentMethod: ledgerTransaction.paymentMethod,
+        recipient: ledgerTransaction.recipient,
         matches: matchColumn(query.q, query.filters),
       })
       .from(ledgerTransaction)
       .innerJoin(category, eq(category.id, ledgerTransaction.categoryId))
+      .innerJoin(ledger, eq(ledger.id, ledgerTransaction.ledgerId))
       .where(
         and(
           live,
+          inScope(scope),
           gte(ledgerTransaction.effectiveDate, query.from),
           lte(ledgerTransaction.effectiveDate, query.to),
         ),
@@ -126,7 +143,12 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
       kind: row.kind,
       effectiveDate: row.effectiveDate,
       label: row.description?.trim() || row.categoryName,
+      categoryId: row.categoryId,
       categoryName: row.categoryName,
+      ledgerId: row.ledgerId,
+      ledgerName: row.ledgerName,
+      paymentMethod: row.paymentMethod,
+      recipient: row.recipient?.trim() || null,
       amount,
       balance,
     });
@@ -135,6 +157,8 @@ export async function buildCashReport(query: ReportQuery): Promise<CashReport> {
   return {
     mosqueName,
     query,
+    ledgerLabel: scope.label,
+    ledgerName: scope.ledger?.name,
     openingBalance,
     income,
     expense,
@@ -165,7 +189,7 @@ async function describeReportFilters(query: ReportQuery) {
 }
 
 /** Number of rows a report for `query` contains (export dialog footer). */
-export async function countReportRows(query: ReportQuery) {
+export async function countReportRows(query: ReportQuery, scope: LedgerScope) {
   const [row] = await db
     .select({ count: sql<number>`count(*)::int` })
     .from(ledgerTransaction)
@@ -173,6 +197,7 @@ export async function countReportRows(query: ReportQuery) {
     .where(
       and(
         live,
+        inScope(scope),
         gte(ledgerTransaction.effectiveDate, query.from),
         lte(ledgerTransaction.effectiveDate, query.to),
         query.kind === "all" ? undefined : eq(ledgerTransaction.kind, query.kind),
@@ -198,7 +223,7 @@ export async function filterCategories() {
 }
 
 /** Ledger bounds for the month picker and the "Data diperbarui" stamp. */
-export async function ledgerMeta() {
+export async function ledgerMeta(scope: LedgerScope) {
   const [row] = await db
     .select({
       firstDate: sql<
@@ -213,7 +238,8 @@ export async function ledgerMeta() {
         string | null
       >`to_char(greatest(max(${ledgerTransaction.updatedAt}), max(${ledgerTransaction.deletedAt})), 'YYYY-MM-DD"T"HH24:MI:SS"Z"')`,
     })
-    .from(ledgerTransaction);
+    .from(ledgerTransaction)
+    .where(inScope(scope));
   return {
     firstDate: row.firstDate,
     lastDate: row.lastDate,

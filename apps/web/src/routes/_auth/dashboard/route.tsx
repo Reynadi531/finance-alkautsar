@@ -1,13 +1,37 @@
-import { Outlet, createFileRoute, useNavigate } from "@tanstack/react-router";
+import {
+  Outlet,
+  createFileRoute,
+  redirect,
+  retainSearchParams,
+  useLocation,
+  useNavigate,
+} from "@tanstack/react-router";
+import z from "zod";
 
 import { ActionButton } from "@/components/action-button";
 import { AppShell } from "@/components/app-shell/app-shell";
+import { NoLedgerPanel } from "@/components/ledgers/no-ledger-panel";
 import { getAppShell } from "@/functions/mosque";
 import { authClient } from "@/lib/auth-client";
+import { ledgerSearchShape } from "@/lib/ledgers";
+
+/** Pages that show or record transactions and so need at least one ledger. */
+const ledgerPages = /^\/dashboard(\/transaksi\/.*|\/laporan(\/.*)?)?\/?$/;
 
 export const Route = createFileRoute("/_auth/dashboard")({
-  beforeLoad: async () => {
+  // Links keep `?buku=`, so the user stays in the chosen ledger while moving around.
+  validateSearch: z.object(ledgerSearchShape),
+  search: { middlewares: [retainSearchParams(["buku"])] },
+  beforeLoad: async ({ search }) => {
     const shell = await getAppShell();
+    // A deleted ledger, or one whose access was withdrawn: fall back to the combined view.
+    if (search.buku && !shell.ledgers.some((ledger) => ledger.id === search.buku)) {
+      throw redirect({
+        to: ".",
+        replace: true,
+        search: (previous) => ({ ...previous, buku: undefined }),
+      });
+    }
     return { shell };
   },
   component: AppLayout,
@@ -15,6 +39,7 @@ export const Route = createFileRoute("/_auth/dashboard")({
 
 function AppLayout() {
   const { shell } = Route.useRouteContext();
+  const pathname = useLocation({ select: (location) => location.pathname });
 
   if (!shell.role) {
     return <NoAccess email={shell.user.email} mosqueName={shell.mosqueName} />;
@@ -22,7 +47,11 @@ function AppLayout() {
 
   return (
     <AppShell user={shell.user} mosqueName={shell.mosqueName} role={shell.role}>
-      <Outlet />
+      {shell.ledgers.length === 0 && ledgerPages.test(pathname) ? (
+        <NoLedgerPanel canManage={shell.role === "admin"} />
+      ) : (
+        <Outlet />
+      )}
     </AppShell>
   );
 }

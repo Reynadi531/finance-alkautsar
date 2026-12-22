@@ -56,7 +56,13 @@ export const navSections: readonly NavSection[] = [
         activePaths: ["/dashboard/tipe-pengeluaran"],
         roles: adminOnly,
       },
-      { label: "Laporan Kas", icon: BookOpen, to: "/dashboard/laporan", roles: financeStaff },
+      {
+        label: "Laporan Kas",
+        icon: BookOpen,
+        to: "/dashboard/laporan",
+        activePaths: ["/dashboard/laporan/konsolidasi"],
+        roles: financeStaff,
+      },
     ],
   },
   {

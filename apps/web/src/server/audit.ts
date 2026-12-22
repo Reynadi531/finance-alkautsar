@@ -8,11 +8,12 @@ import type { db } from "@/services";
  */
 export type AuditSnapshots = {
   transaction: {
+    /** Absent on entries from before multiple ledgers. */
+    ledgerName?: string;
     kind: "income" | "expense";
     categoryName: string;
     effectiveDate: string;
     amount: number;
-    scale: "kecil" | "besar";
     paymentMethod: string | null;
     recipient: string | null;
     description: string | null;
@@ -25,7 +26,15 @@ export type AuditSnapshots = {
     note: string | null;
     archived: boolean;
   };
-  user: { name: string; email: string; role: string | null; active: boolean };
+  user: {
+    name?: string;
+    email?: string;
+    role?: string | null;
+    active?: boolean;
+    /** Ledgers a treasurer may open, in words; only on entries that set or change it. */
+    ledgerAccess?: string;
+  };
+  ledger: { name: string; note: string | null; archived: boolean };
   mosque: {
     name: string;
     address: string | null;
@@ -34,6 +43,8 @@ export type AuditSnapshots = {
     loginBackgroundFileName: string | null;
   };
   report: {
+    /** Absent on exports from before multiple ledgers. */
+    ledgerName?: string;
     format: "xlsx" | "pdf";
     from: string;
     to: string;
