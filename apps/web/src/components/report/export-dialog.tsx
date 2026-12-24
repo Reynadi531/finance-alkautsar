@@ -150,7 +150,7 @@ export function ExportDialog({
   onOpenChange,
   mosqueName,
   ledgerLabel,
-  canConsolidate,
+  availableTypes,
   initialType = "detail",
   initialQuery,
   initialCount,
@@ -162,8 +162,8 @@ export function ExportDialog({
   mosqueName: string;
   /** Ledger(s) the report covers, in words. */
   ledgerLabel: string;
-  /** Offers the reports that cover every ledger. */
-  canConsolidate: boolean;
+  /** Report types to choose from; a single one hides the choice. */
+  availableTypes: readonly ReportType[];
   /** Report type selected when the dialog opens. */
   initialType?: ReportType;
   initialQuery: ReportQuery;
@@ -206,7 +206,11 @@ export function ExportDialog({
     setCount(initialCount);
   }, [open, initialType, initialQuery.from, initialQuery.to, initialQuery.kind, initialCount]);
 
-  const coveredLedgers = allLedgers ? combinedLedgersLabel(true) : ledgerLabel;
+  // Consolidation is only offered with several ledgers; a lone ledger goes by its own name.
+  const coveredLedgers =
+    allLedgers && availableTypes.includes("consolidated")
+      ? combinedLedgersLabel(true)
+      : ledgerLabel;
   const validRange = Boolean(from && to && from <= to);
   // These reports always cover every ledger and transaction.
   const ledger = allLedgers ? undefined : initialQuery.ledger;
@@ -349,19 +353,26 @@ export function ExportDialog({
           {eyebrow.replaceAll(" · ", "  ·  ")}
         </p>
 
-        {canConsolidate ? (
+        {availableTypes.length > 1 ? (
           <fieldset>
             <SectionLegend>Jenis laporan</SectionLegend>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {types.map((option) => (
-                <ChoiceCard
-                  key={option.value}
-                  name={`${id}-type`}
-                  option={option}
-                  checked={type === option.value}
-                  onSelect={setType}
-                />
-              ))}
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-2.5",
+                availableTypes.length > 2 ? "sm:grid-cols-3" : "sm:grid-cols-2",
+              )}
+            >
+              {types
+                .filter((option) => availableTypes.includes(option.value))
+                .map((option) => (
+                  <ChoiceCard
+                    key={option.value}
+                    name={`${id}-type`}
+                    option={option}
+                    checked={type === option.value}
+                    onSelect={setType}
+                  />
+                ))}
             </div>
           </fieldset>
         ) : null}

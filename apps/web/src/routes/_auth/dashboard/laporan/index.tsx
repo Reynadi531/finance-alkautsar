@@ -101,7 +101,7 @@ function CashReportPage() {
   const [successOpen, setSuccessOpen] = useState(false);
   const rejected = resolveReportRange(search).rejected;
   const { query } = report;
-  const { label: ledgerLabel, showLedgerNames, canConsolidate } = useLedgerView();
+  const { label: ledgerLabel, showLedgerNames, canConsolidate, exportTypes } = useLedgerView();
 
   const setRange = ({ from, to }: DateRange) =>
     navigate({ search: (prev) => ({ ...prev, from, to, page: undefined }) });
@@ -224,7 +224,7 @@ function CashReportPage() {
         onOpenChange={setExportOpen}
         mosqueName={report.mosqueName}
         ledgerLabel={report.ledgerLabel}
-        canConsolidate={canConsolidate}
+        availableTypes={exportTypes}
         initialQuery={query}
         initialCount={report.total}
         filterSummary={report.filterSummary}

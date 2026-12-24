@@ -17,7 +17,7 @@ import {
   RejectedRangeNote,
   UpdatedStamp,
 } from "@/components/report/report-filters";
-import { resolveReportRange } from "@/components/report/report-query";
+import { reportTypes, resolveReportRange } from "@/components/report/report-query";
 import { ReportSkeleton } from "@/components/report/report-skeleton";
 import { ReportTabs } from "@/components/report/report-tabs";
 import { getConsolidatedReport } from "@/functions/report";
@@ -141,7 +141,7 @@ function Consolidation({
         onOpenChange={setExportOpen}
         mosqueName={report.mosqueName}
         ledgerLabel={combinedLabel}
-        canConsolidate
+        availableTypes={reportTypes}
         initialType="consolidated"
         initialQuery={{ ...range, kind: "all", q: "", filters: emptyDetailFilters }}
         initialCount={report.incomeCount + report.expenseCount}
