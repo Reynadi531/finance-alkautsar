@@ -1,5 +1,12 @@
 import { cn } from "@keuangan-alkautsar/ui/lib/utils";
-import { CalendarDays, FileSpreadsheet, FileText, Layers, ListOrdered } from "lucide-react";
+import {
+  CalendarDays,
+  FileSignature,
+  FileSpreadsheet,
+  FileText,
+  Layers,
+  ListOrdered,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { ActionButton } from "@/components/action-button";
@@ -69,7 +76,21 @@ const types: Choice<ReportType>[] = [
     detail: "Ringkasan dan rincian transaksi setiap buku kas",
     icon: Layers,
   },
+  {
+    value: "monthly",
+    label: "Laporan bulanan",
+    detail: "Format DKM: transaksi, posisi kas, dan tanda tangan",
+    icon: FileSignature,
+  },
 ];
+
+const typeNotes: Record<ReportType, string> = {
+  detail: "Ekspor menggunakan baris dan perhitungan yang sama dengan laporan di layar.",
+  consolidated:
+    "Memuat ringkasan semua buku kas, lalu rincian transaksi setiap buku kas di halaman terpisah. Filter di layar tidak diterapkan.",
+  monthly:
+    "Memuat transaksi setiap buku kas, lalu posisi kas per tipe transaksi dengan kolom tanda tangan. Filter di layar tidak diterapkan.",
+};
 
 const formats: Choice<ReportFormat>[] = [
   { value: "xlsx", label: "Excel", detail: "XLSX · lembar kerja", icon: FileSpreadsheet },
@@ -120,7 +141,8 @@ function ChoiceCard<Value extends string>({
 }
 
 /**
- * "Ekspor laporan kas": report type (transactions or consolidation), format, period, scope, and running-balance option. Generates the file
+ * "Ekspor laporan kas": report type (transactions, consolidation or monthly form), format, period,
+ * scope, and running-balance option. Generates the file
  * server-side (same computation as the screen), downloads it, and hands it to `onExported`.
  */
 export function ExportDialog({
@@ -140,7 +162,7 @@ export function ExportDialog({
   mosqueName: string;
   /** Ledger(s) the report covers, in words. */
   ledgerLabel: string;
-  /** Offers the consolidated statement of every ledger. */
+  /** Offers the reports that cover every ledger. */
   canConsolidate: boolean;
   /** Report type selected when the dialog opens. */
   initialType?: ReportType;
@@ -153,7 +175,7 @@ export function ExportDialog({
 }) {
   const id = useId();
   const [type, setType] = useState<ReportType>(initialType);
-  const consolidated = type === "consolidated";
+  const allLedgers = type !== "detail";
   const [format, setFormat] = useState<ReportFormat>("xlsx");
   const [from, setFrom] = useState(initialQuery.from);
   const [to, setTo] = useState(initialQuery.to);
@@ -184,12 +206,12 @@ export function ExportDialog({
     setCount(initialCount);
   }, [open, initialType, initialQuery.from, initialQuery.to, initialQuery.kind, initialCount]);
 
-  const coveredLedgers = consolidated ? combinedLedgersLabel(true) : ledgerLabel;
+  const coveredLedgers = allLedgers ? combinedLedgersLabel(true) : ledgerLabel;
   const validRange = Boolean(from && to && from <= to);
-  // The consolidated statement always covers every ledger and transaction.
-  const ledger = consolidated ? undefined : initialQuery.ledger;
-  const kind = consolidated ? "all" : pickedKind;
-  const applied = !consolidated && useFilters && screenFiltered;
+  // These reports always cover every ledger and transaction.
+  const ledger = allLedgers ? undefined : initialQuery.ledger;
+  const kind = allLedgers ? "all" : pickedKind;
+  const applied = !allLedgers && useFilters && screenFiltered;
   const q = applied ? initialQuery.q : "";
   const filters = applied ? initialQuery.filters : emptyDetailFilters;
   const samePeriod = from === initialQuery.from && to === initialQuery.to;
@@ -301,7 +323,7 @@ export function ExportDialog({
             <span aria-live="polite">
               {validRange ? (count === null ? "Menghitung transaksi…" : `${count} transaksi`) : "—"}
               {" · "}
-              {(consolidated ? samePeriod : sameAsScreen) ? "Periode terpilih" : "Periode khusus"}
+              {(allLedgers ? samePeriod : sameAsScreen) ? "Periode terpilih" : "Periode khusus"}
             </span>
           }
         >
@@ -330,7 +352,7 @@ export function ExportDialog({
         {canConsolidate ? (
           <fieldset>
             <SectionLegend>Jenis laporan</SectionLegend>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {types.map((option) => (
                 <ChoiceCard
                   key={option.value}
@@ -404,7 +426,7 @@ export function ExportDialog({
           ) : null}
         </fieldset>
 
-        {consolidated ? null : (
+        {allLedgers ? null : (
           <>
             <fieldset>
               <SectionLegend>Cakupan data</SectionLegend>
@@ -472,9 +494,7 @@ export function ExportDialog({
         )}
 
         <InfoNote icon={false} className="rounded-lg p-3 text-xs">
-          {consolidated
-            ? "Memuat ringkasan semua buku kas, lalu rincian transaksi setiap buku kas di halaman terpisah. Filter di layar tidak diterapkan."
-            : "Ekspor menggunakan baris dan perhitungan yang sama dengan laporan di layar."}
+          {typeNotes[type]}
         </InfoNote>
 
         {submitError ? (

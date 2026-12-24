@@ -29,9 +29,18 @@ export const reportKindLabels: Record<ReportKind, string> = {
 export const reportFormats = ["xlsx", "pdf"] as const;
 export type ReportFormat = (typeof reportFormats)[number];
 
-/** `detail` lists transactions; `consolidated` compares every ledger and their total. */
-export const reportTypes = ["detail", "consolidated"] as const;
+/**
+ * `detail` lists transactions; `consolidated` compares every ledger and their total; `monthly`
+ * prints the same figures on the DKM's monthly form, with room for signatures.
+ */
+export const reportTypes = ["detail", "consolidated", "monthly"] as const;
 export type ReportType = (typeof reportTypes)[number];
+
+export const reportTypeLabels: Record<ReportType, string> = {
+  detail: "Laporan kas",
+  consolidated: "Laporan konsolidasi",
+  monthly: "Laporan bulanan",
+};
 
 export const invalidRangeMessage = "Tanggal akhir tidak boleh sebelum tanggal mulai.";
 
@@ -111,9 +120,15 @@ function periodFileNamePart(range: DateRange) {
   return range.from === range.to ? range.from : `${range.from}-sd-${range.to}`;
 }
 
-/** "Laporan-Konsolidasi-Al-Kautsar-Okt-2026.xlsx". */
-export function consolidatedFileName(mosqueName: string, range: DateRange, format: ReportFormat) {
-  return `Laporan-Konsolidasi-${mosqueFileNamePart(mosqueName)}-${periodFileNamePart(range)}.${format}`;
+/** "Laporan-Konsolidasi-Al-Kautsar-Okt-2026.xlsx", for reports over every ledger. */
+export function allLedgersFileName(
+  type: Exclude<ReportType, "detail">,
+  mosqueName: string,
+  range: DateRange,
+  format: ReportFormat,
+) {
+  const subject = type === "monthly" ? "Laporan-Bulanan" : "Laporan-Konsolidasi";
+  return `${subject}-${mosqueFileNamePart(mosqueName)}-${periodFileNamePart(range)}.${format}`;
 }
 
 /**

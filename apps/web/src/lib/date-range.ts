@@ -100,6 +100,17 @@ export function formatMonthShort(iso: string) {
   return monthShort.format(parseIso(iso)).replace(".", "");
 }
 
+const monthYear = new Intl.DateTimeFormat("id-ID", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "November 2026" */
+export function formatMonthYear(iso: string) {
+  return monthYear.format(parseIso(iso));
+}
+
 /** "Jun–Okt 2026", or "Nov 2025 – Mar 2026" across years. */
 export function formatMonthSpan(fromIso: string, toIso: string) {
   const fromYear = parseIso(fromIso).getUTCFullYear();

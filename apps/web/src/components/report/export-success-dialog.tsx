@@ -10,7 +10,21 @@ import { useRef } from "react";
 import { ActionButton } from "@/components/action-button";
 import { saveBlob, type ExportedReport } from "@/components/report/export-dialog";
 import { InfoNote } from "@/components/info-note";
-import { formatFileSize, reportTitle } from "@/components/report/report-query";
+import {
+  formatFileSize,
+  reportTitle,
+  reportTypeLabels,
+  type ReportType,
+} from "@/components/report/report-query";
+
+const typeNotes: Record<ReportType, string> = {
+  detail:
+    "Data file mengikuti filter, urutan transaksi, dan perhitungan saldo yang tampil pada laporan.",
+  consolidated:
+    "File memuat ringkasan semua buku kas dan rincian transaksi setiap buku kas di halaman terpisah.",
+  monthly:
+    "File memuat transaksi setiap buku kas dan posisi kas per tipe transaksi. Tanggal dan nama penanda tangan diisi manual.",
+};
 
 /** "Laporan siap diunduh": confirms the generated file and offers a re-download. */
 export function ExportSuccessDialog({
@@ -45,8 +59,8 @@ export function ExportSuccessDialog({
                 Laporan siap diunduh
               </DialogTitle>
               <DialogDescription className="text-xs leading-5 text-ink-muted">
-                {report.type === "consolidated" ? "Laporan konsolidasi" : "Laporan kas"}{" "}
-                {report.ledgerLabel} · {reportTitle(mosqueName, report.query)}
+                {reportTypeLabels[report.type]} {report.ledgerLabel} ·{" "}
+                {reportTitle(mosqueName, report.query)}
               </DialogDescription>
             </div>
 
@@ -67,9 +81,7 @@ export function ExportSuccessDialog({
             </div>
 
             <InfoNote icon={false} className="rounded-lg p-3 text-xs">
-              {report.type === "consolidated"
-                ? "File memuat ringkasan semua buku kas dan rincian transaksi setiap buku kas di halaman terpisah."
-                : "Data file mengikuti filter, urutan transaksi, dan perhitungan saldo yang tampil pada laporan."}
+              {typeNotes[report.type]}
             </InfoNote>
 
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">

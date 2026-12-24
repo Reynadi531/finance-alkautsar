@@ -2,11 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import z from "zod";
 
 import {
-  consolidatedFileName,
+  allLedgersFileName,
   reportFileName,
   reportFormats,
   reportKindLabels,
   reportQuerySchema,
+  reportTypeLabels,
   reportTypes,
   type ReportFormat,
 } from "@/components/report/report-query";
@@ -18,7 +19,8 @@ import { financeStaff } from "@/server/authz";
 import { renderConsolidatedReport } from "@/server/consolidated-export";
 import { buildConsolidatedReport } from "@/server/consolidated-report";
 import { accessibleLedgers, hasAllLedgers, resolveLedgerScope } from "@/server/ledgers";
-import { buildCashReport } from "@/server/report";
+import { renderMonthlyReport } from "@/server/monthly-export";
+import { buildCashReport, filterCategories } from "@/server/report";
 import { renderCashReport, reportMimeTypes } from "@/server/report-export";
 import { auth, db } from "@/services";
 
@@ -59,7 +61,9 @@ function fileResponse(
  * an audit entry. Admin and treasurer only.
  *
  * With `type=consolidated` it builds the consolidated statement instead: a summary of
- * every ledger and their total, then the transactions of each ledger. It takes only the period and format, and needs access to all ledgers.
+ * every ledger and their total, then the transactions of each ledger. `type=monthly` prints
+ * the same report on the DKM's monthly form. Both take only the period and format, and need
+ * access to all ledgers.
  */
 export const Route = createFileRoute("/api/laporan/export")({
   server: {
@@ -88,33 +92,34 @@ export const Route = createFileRoute("/api/laporan/export")({
 
         const actor = { ...session.user, role };
 
-        if (type === "consolidated") {
+        if (type !== "detail") {
           if (!hasAllLedgers(actor)) {
             return textResponse(
-              "Laporan konsolidasi hanya untuk pengguna dengan akses ke semua buku kas.",
+              `${reportTypeLabels[type]} hanya untuk pengguna dengan akses ke semua buku kas.`,
               403,
             );
           }
           const range = { from: base.from, to: base.to };
           const report = await buildConsolidatedReport(range, await accessibleLedgers(actor));
-          const file = await renderConsolidatedReport(report, format, {
-            exportedBy: session.user.name,
-            exportedAt: new Date(),
-          });
+          const stamp = { exportedBy: session.user.name, exportedAt: new Date() };
+          const file =
+            type === "monthly"
+              ? await renderMonthlyReport(report, await filterCategories(), format, stamp)
+              : await renderConsolidatedReport(report, format, stamp);
           const rows = report.incomeCount + report.expenseCount;
-          const fileName = consolidatedFileName(report.mosqueName, range, format);
+          const fileName = allLedgersFileName(type, report.mosqueName, range, format);
           await recordAudit(db, {
             actorId: session.user.id,
             action: "create",
             entity: "report",
             entityId: crypto.randomUUID(),
-            entityLabel: `Laporan konsolidasi · ${formatRange(range)}`,
-            summary: "Mengekspor laporan konsolidasi kas",
+            entityLabel: `${reportTypeLabels[type]} · ${formatRange(range)}`,
+            summary: `Mengekspor ${reportTypeLabels[type].toLowerCase()}`,
             after: {
               ledgerName: combinedLedgersLabel(true),
               format,
               ...range,
-              scope: "Konsolidasi",
+              scope: type === "monthly" ? "Bulanan" : "Konsolidasi",
             },
             note: `${fileName} · ${report.ledgers.length} buku kas · ${rows} transaksi`,
           });
